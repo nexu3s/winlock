@@ -56,13 +56,24 @@ jobs:
       - name: Install Inno Setup 6 & compile ${{ matrix.arch }} installer
         shell: pwsh
         run: |
-          winget install --id JRSoftware.InnoSetup --silent --accept-package-agreements --accept-source-agreements
           $candidates = @(
             "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
             "C:\Program Files\Inno Setup 6\ISCC.exe",
             "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
           )
           $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            if (Get-Command choco -ErrorAction SilentlyContinue) {
+              choco install innosetup -y --no-progress
+            } elseif (Get-Command winget -ErrorAction SilentlyContinue) {
+              winget install --id JRSoftware.InnoSetup --silent --accept-package-agreements --accept-source-agreements
+            } else {
+              $setup = Join-Path $env:TEMP "innosetup-6.exe"
+              Invoke-WebRequest -Uri "https://files.jrsoftware.org/is/6/innosetup-6.4.3.exe" -OutFile $setup
+              Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER" -Wait
+            }
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
           if (-not $iscc) { throw "ISCC.exe not found" }
           & $iscc "/DMyArch=${{ matrix.arch }}" .\installer\winlock.iss
           $exe = Get-ChildItem .\dist-installer\WinLock-Setup-*-${{ matrix.arch }}.exe | Select-Object -First 1
