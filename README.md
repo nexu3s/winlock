@@ -25,7 +25,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/nexu3s/winlock/releases/latest"><strong>Download WinLock v1.0.1</strong></a> ·
+  <a href="https://github.com/nexu3s/winlock/releases/latest"><strong>Download WinLock v1.0.2</strong></a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#features">Features</a> ·
   <a href="#architecture--security-model">Security Model</a> ·
@@ -127,8 +127,8 @@ Grab the latest standalone installer from [**GitHub Releases**](https://github.c
 
 | Architecture | Installer | Supported Systems |
 | :--- | :--- | :--- |
-| **x64 (64-bit)** | `WinLock-Setup-1.0.1-x64.exe` | Intel &amp; AMD Windows 10 (2004+) / Windows 11 |
-| **ARM64** | `WinLock-Setup-1.0.1-arm64.exe` | Snapdragon / Windows 11 on ARM *(built automatically via Release CI)* |
+| **x64 (64-bit)** | `WinLock-Setup-1.0.2-x64.exe` | Intel &amp; AMD Windows 10 (2004+) / Windows 11 |
+| **ARM64** | `WinLock-Setup-1.0.2-arm64.exe` | Snapdragon / Windows 11 on ARM *(built automatically via Release CI)* |
 
 1. Download the installer for your architecture (and optionally verify its hash against `SHA256SUMS.txt`).
 2. Run the setup and approve UAC elevation. It installs to `C:\Program Files\WinLock\`, registers &amp; starts **`WinLockService`** (`LocalSystem`, `AutoStart`), and launches the guided Setup Wizard.

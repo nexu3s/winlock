@@ -21,19 +21,22 @@ use winlock_ipc::{
     IpcEvent, IpcRequest, IpcResponse, UnlockOutcome,
 };
 use winlock_windows::{
-    exe_name_from_path, get_user_idle_duration_secs, hide_process_windows_cross_session,
-    inspect_pe_identity, inspect_pe_version_only, is_process_minimized_cross_session,
-    list_running_processes, protect_bytes, restore_process_windows_cross_session,
+    exe_name_from_path, get_process_session_id, get_user_idle_duration_secs,
+    hide_process_windows_cross_session, inspect_pe_identity, inspect_pe_version_only,
+    is_process_minimized_cross_session, list_running_processes,
+    list_visible_window_pids_cross_session, protect_bytes, restore_process_windows_cross_session,
     restore_windows_toasts, resume_process, set_windows_toasts_suppressed, suspend_process,
     terminate_process, ProcessEvent, RunningProcess, WinResult,
 };
 
 use crate::state::{
-    is_excluded_process, is_excluded_process_with_path, PendingChallenge, RuntimeState,
+    is_excluded_process, is_excluded_process_with_path, is_repair_mode_background_plumbing,
+    PendingChallenge, RuntimeState,
 };
 
 const DEFAULT_ORPHAN_GRACE_MS: u64 = 1_500;
 const DEFAULT_FOLLOWUP_HIDE_MS: u64 = 75;
+const REPAIR_MODE_AUDIT_DEDUP_SECS: i64 = 5;
 
 /// Session lock / power suspend events forwarded from Windows SCM or the dev message window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +56,12 @@ pub trait ProcessControl: Send + Sync + 'static {
     fn list_running_processes(&self) -> WinResult<Vec<RunningProcess>>;
     fn user_idle_secs(&self) -> u64;
     fn is_minimized(&self, pid: u32) -> bool;
+    fn process_session_id(&self, _pid: u32) -> Option<u32> {
+        Some(1)
+    }
+    fn list_visible_window_pids(&self) -> Vec<u32> {
+        Vec::new()
+    }
 }
 
 /// Production [`ProcessControl`] backed by `winlock-windows`.
@@ -90,6 +99,14 @@ impl ProcessControl for RealProcessControl {
 
     fn is_minimized(&self, pid: u32) -> bool {
         is_process_minimized_cross_session(pid)
+    }
+
+    fn process_session_id(&self, pid: u32) -> Option<u32> {
+        get_process_session_id(pid)
+    }
+
+    fn list_visible_window_pids(&self) -> Vec<u32> {
+        list_visible_window_pids_cross_session()
     }
 }
 
@@ -340,6 +357,14 @@ impl ServiceEngine {
             }
 
             if st.repair_mode_active {
+                let proc_session = self.proc_ctrl.process_session_id(pid);
+                if is_repair_mode_background_plumbing(
+                    &effective_exe_name,
+                    image_path.as_deref(),
+                    proc_session,
+                ) {
+                    return;
+                }
                 let name_allowed = PolicyEvaluator::is_allowed_in_repair_mode(
                     &st.repair_mode_config,
                     &effective_exe_name,
@@ -396,24 +421,34 @@ impl ServiceEngine {
                     pe_id.original_filename.as_deref(),
                 )
             {
-                st.repair_mode_blocked_attempts.push(RepairBlockedAttempt {
-                    timestamp: Utc::now(),
-                    exe_name: effective_exe_name.clone(),
-                    image_path: image_path.clone(),
-                });
-                let _ = st.record_and_broadcast_audit(
-                    AuditEventKind::AppLocked,
-                    &effective_exe_name,
-                    AuditOutcome::Denied,
-                    serde_json::json!({
-                        "reason": "repair_mode_allowlist",
-                        "pid": pid,
-                        "image_path": image_path,
-                    }),
-                );
-                let repair_status = st.build_repair_mode_status();
-                st.broadcast_event(IpcEvent::RepairModeChanged(repair_status));
-                st.broadcast_status_changed();
+                let now = Utc::now();
+                let should_log = st
+                    .repair_mode_last_logged
+                    .get(&effective_exe_name)
+                    .is_none_or(|prev| (now - *prev).num_seconds() >= REPAIR_MODE_AUDIT_DEDUP_SECS);
+                if should_log {
+                    st.repair_mode_last_logged
+                        .insert(effective_exe_name.clone(), now);
+                    st.repair_mode_blocked_attempts.push(RepairBlockedAttempt {
+                        timestamp: now,
+                        exe_name: effective_exe_name.clone(),
+                        image_path: image_path.clone(),
+                    });
+                    let _ = st.record_and_broadcast_audit(
+                        AuditEventKind::AppLocked,
+                        &effective_exe_name,
+                        AuditOutcome::Denied,
+                        serde_json::json!({
+                            "reason": "repair_mode_allowlist",
+                            "pid": pid,
+                            "image_path": image_path,
+                        }),
+                    );
+                    let repair_status = st.build_repair_mode_status();
+                    st.broadcast_event(IpcEvent::RepairModeChanged(repair_status));
+                    st.broadcast_status_changed();
+                }
+                // Always terminate every disallowed process immediately even if its burst log was deduplicated.
                 repair_block_pid = Some((pid, effective_exe_name.clone(), image_path.clone()));
             }
 
@@ -1159,6 +1194,7 @@ impl ServiceEngine {
             st.repair_mode_config = config.clone();
             st.repair_mode_started_at = Some(Utc::now());
             st.repair_mode_blocked_attempts.clear();
+            st.repair_mode_last_logged.clear();
             st.sessions.apply_trigger(RelockTrigger::LockAllNow);
 
             if let Ok(mut settings) = st.vault.get_settings() {
@@ -1184,7 +1220,162 @@ impl ServiceEngine {
         };
 
         let _ = self.handle_lock_all_now().await;
+        // Close all already-open disallowed user apps, locked tray apps, and open admin tools
+        // so nothing unauthorized stays usable after Repair Mode activates.
+        #[cfg(test)]
+        let skip_close_open = self
+            .state
+            .lock()
+            .await
+            .skip_close_open_apps_on_repair_enable;
+        #[cfg(not(test))]
+        let skip_close_open = false;
+        if !skip_close_open {
+            self.close_disallowed_running_apps_for_repair_mode().await;
+        }
         IpcResponse::RepairModeStatus(status)
+    }
+
+    /// Closes already-running disallowed user applications (processes with visible desktop windows,
+    /// configured locked apps including tray apps, and open restricted admin tools) when Repair Mode
+    /// is activated, while preserving Windows OS plumbing, Session 0 services, and WinLock itself.
+    async fn close_disallowed_running_apps_for_repair_mode(self: &Arc<Self>) {
+        let running = self.proc_ctrl.list_running_processes().unwrap_or_default();
+        let visible_pids: std::collections::HashSet<u32> = self
+            .proc_ctrl
+            .list_visible_window_pids()
+            .into_iter()
+            .collect();
+        let current_pid = std::process::id();
+
+        let (config, locked_apps, dev_mode, service_exe_dir) = {
+            let st = self.state.lock().await;
+            if !st.repair_mode_active {
+                return;
+            }
+            let apps = st.vault.list_locked_apps().unwrap_or_default();
+            (
+                st.repair_mode_config.clone(),
+                apps,
+                st.dev_mode,
+                st.service_exe_dir.clone(),
+            )
+        };
+
+        // Pass 1: identify every disallowed exe_name that currently has a visible window on desktop,
+        // is a configured locked app (e.g. open in System Tray), or is a blocked admin tool.
+        let mut target_exe_names: std::collections::HashSet<String> =
+            std::collections::HashSet::new();
+        for proc in &running {
+            let lower_name = proc.name.trim().to_ascii_lowercase();
+            if lower_name.is_empty() {
+                continue;
+            }
+            if is_excluded_process_with_path(
+                proc.pid,
+                &lower_name,
+                proc.exe_path.as_deref(),
+                service_exe_dir.as_deref(),
+                dev_mode,
+                current_pid,
+            ) {
+                continue;
+            }
+            let proc_session = self.proc_ctrl.process_session_id(proc.pid);
+            if is_repair_mode_background_plumbing(
+                &lower_name,
+                proc.exe_path.as_deref(),
+                proc_session,
+            ) {
+                continue;
+            }
+
+            let has_visible_window = visible_pids.contains(&proc.pid);
+            let is_locked_rule = locked_apps.iter().any(|app| {
+                app.enabled
+                    && PolicyEvaluator::matches_process(
+                        app,
+                        &lower_name,
+                        proc.exe_path.as_deref(),
+                        proc.package_family_name.as_deref(),
+                    )
+            });
+            let is_admin_tool = config.block_system_tools
+                && PolicyEvaluator::is_blocked_system_tool(&lower_name, None);
+
+            if has_visible_window || is_locked_rule || is_admin_tool {
+                target_exe_names.insert(lower_name);
+            }
+        }
+
+        if target_exe_names.is_empty() {
+            return;
+        }
+
+        // Pass 2: hide & terminate all interactive processes belonging to those disallowed exe_names
+        // (including multi-process browser/Electron child processes of the same exe_name).
+        let mut closed_apps: Vec<String> = Vec::new();
+        let mut closed_pids: Vec<u32> = Vec::new();
+        for proc in &running {
+            let lower_name = proc.name.trim().to_ascii_lowercase();
+            if !target_exe_names.contains(&lower_name) {
+                continue;
+            }
+            if is_excluded_process_with_path(
+                proc.pid,
+                &lower_name,
+                proc.exe_path.as_deref(),
+                service_exe_dir.as_deref(),
+                dev_mode,
+                current_pid,
+            ) {
+                continue;
+            }
+            let proc_session = self.proc_ctrl.process_session_id(proc.pid);
+            if is_repair_mode_background_plumbing(
+                &lower_name,
+                proc.exe_path.as_deref(),
+                proc_session,
+            ) {
+                continue;
+            }
+
+            let pe_orig = if PolicyEvaluator::is_allowed_in_repair_mode(&config, &lower_name) {
+                proc.exe_path
+                    .as_deref()
+                    .and_then(|p| inspect_pe_version_only(p).original_filename)
+            } else {
+                None
+            };
+
+            if !PolicyEvaluator::is_allowed_in_repair_mode_with_identity(
+                &config,
+                &lower_name,
+                pe_orig.as_deref(),
+            ) {
+                let _ = self.proc_ctrl.hide_windows(proc.pid);
+                if self.proc_ctrl.terminate(proc.pid, 0).is_ok() {
+                    closed_pids.push(proc.pid);
+                    if !closed_apps.contains(&lower_name) {
+                        closed_apps.push(lower_name);
+                    }
+                }
+            }
+        }
+
+        if !closed_pids.is_empty() {
+            let mut st = self.state.lock().await;
+            let _ = st.record_and_broadcast_audit(
+                AuditEventKind::PolicyUpdated,
+                "repair_mode",
+                AuditOutcome::Info,
+                serde_json::json!({
+                    "action": "closed_open_apps",
+                    "apps": closed_apps,
+                    "closed_pid_count": closed_pids.len(),
+                }),
+            );
+        }
     }
 
     async fn handle_disable_repair_mode(
@@ -1200,6 +1391,7 @@ impl ServiceEngine {
         if st.repair_mode_active {
             let started_at = st.repair_mode_started_at.unwrap_or(now);
             let blocked_attempts = std::mem::take(&mut st.repair_mode_blocked_attempts);
+            st.repair_mode_last_logged.clear();
             let blocked_count = blocked_attempts.len();
             st.repair_mode_last_report = Some(RepairSessionReport {
                 preset: st.repair_mode_config.preset,
@@ -3125,6 +3317,8 @@ mod tests {
         running: StdMutex<Vec<RunningProcess>>,
         idle_secs: StdMutex<u64>,
         minimized_pids: StdMutex<HashSet<u32>>,
+        visible_pids: StdMutex<Vec<u32>>,
+        session_ids: StdMutex<std::collections::HashMap<u32, u32>>,
     }
 
     impl ProcessControl for MockProcessControl {
@@ -3162,6 +3356,21 @@ mod tests {
 
         fn is_minimized(&self, pid: u32) -> bool {
             self.minimized_pids.lock().expect("lock").contains(&pid)
+        }
+
+        fn process_session_id(&self, pid: u32) -> Option<u32> {
+            Some(
+                self.session_ids
+                    .lock()
+                    .expect("lock")
+                    .get(&pid)
+                    .copied()
+                    .unwrap_or(1),
+            )
+        }
+
+        fn list_visible_window_pids(&self) -> Vec<u32> {
+            self.visible_pids.lock().expect("lock").clone()
         }
     }
 
@@ -4447,5 +4656,168 @@ mod tests {
         assert!(matches!(resp2, IpcResponse::Ok));
         assert!(mock.resumed.lock().expect("lock").contains(&9001));
         assert!(mock.restored.lock().expect("lock").contains(&(9001 * 100)));
+    }
+
+    #[tokio::test]
+    async fn repair_mode_closes_open_disallowed_apps_ignores_os_plumbing_and_deduplicates_bursts() {
+        let (engine, mock, _, _) = setup_engine(false, false);
+        let ui_peer = trusted_ui_peer();
+
+        // Pre-existing desktop & background processes before enabling Repair Mode:
+        {
+            let mut running = mock.running.lock().expect("lock");
+            // 1. Open disallowed GUI app (Chrome main + renderer child) -> MUST be closed!
+            running.push(RunningProcess {
+                pid: 4100,
+                name: "chrome.exe".into(),
+                exe_path: Some(r"C:\Program Files\Google\Chrome\Application\chrome.exe".into()),
+                package_family_name: None,
+                icon_data_uri: None,
+            });
+            running.push(RunningProcess {
+                pid: 4101,
+                name: "chrome.exe".into(),
+                exe_path: Some(r"C:\Program Files\Google\Chrome\Application\chrome.exe".into()),
+                package_family_name: None,
+                icon_data_uri: None,
+            });
+            // 2. Open allowed app (notepad.exe) -> MUST stay alive!
+            running.push(RunningProcess {
+                pid: 4200,
+                name: "notepad.exe".into(),
+                exe_path: Some(r"C:\Windows\System32\notepad.exe".into()),
+                package_family_name: None,
+                icon_data_uri: None,
+            });
+            // 3. Open admin tool (taskmgr.exe) -> MUST be closed!
+            running.push(RunningProcess {
+                pid: 4300,
+                name: "taskmgr.exe".into(),
+                exe_path: Some(r"C:\Windows\System32\Taskmgr.exe".into()),
+                package_family_name: None,
+                icon_data_uri: None,
+            });
+            // 4. Windows OS background helper + Session 0 daemon -> MUST stay untouched!
+            running.push(RunningProcess {
+                pid: 4400,
+                name: "dllhost.exe".into(),
+                exe_path: Some(r"C:\Windows\System32\dllhost.exe".into()),
+                package_family_name: None,
+                icon_data_uri: None,
+            });
+            running.push(RunningProcess {
+                pid: 4500,
+                name: "wpn-grant.exe".into(),
+                exe_path: Some(r"C:\Program Files (x86)\EaseUS\ENS\wpn-grant.exe".into()),
+                package_family_name: None,
+                icon_data_uri: None,
+            });
+        }
+        mock.visible_pids
+            .lock()
+            .expect("lock")
+            .extend([4100u32, 4200u32]);
+        mock.session_ids.lock().expect("lock").insert(4500, 0);
+
+        let admin_auth = AuthProof::Credential {
+            credential: CredentialInput::Password {
+                value: "MasterPassword#2026".into(),
+            },
+            totp_code: None,
+        };
+        let cfg = RepairModeConfig {
+            preset: winlock_core::RepairModePreset::RepairDiagnostic,
+            allowed_exe_names: vec!["notepad.exe".into()],
+            block_system_tools: true,
+        };
+
+        let resp = engine
+            .dispatch_request(
+                IpcRequest::EnableRepairMode {
+                    auth: admin_auth.clone(),
+                    config: cfg,
+                },
+                &ui_peer,
+            )
+            .await;
+        assert!(matches!(resp, IpcResponse::RepairModeStatus(ref s) if s.active));
+
+        // Open disallowed Chrome (both main + child) and open Task Manager must be terminated!
+        {
+            let term = mock.terminated.lock().expect("lock");
+            assert!(term.contains(&4100));
+            assert!(term.contains(&4101));
+            assert!(term.contains(&4300));
+            // Allowed notepad, Windows dllhost, and Session 0 wpn-grant MUST NOT be terminated!
+            assert!(!term.contains(&4200));
+            assert!(!term.contains(&4400));
+            assert!(!term.contains(&4500));
+        }
+
+        // Now simulate Windows background plumbing launching AFTER Repair Mode is active:
+        mock.session_ids.lock().expect("lock").insert(5001, 0);
+        engine
+            .clone()
+            .handle_process_started(
+                5001,
+                Some(r"C:\Windows\System32\SearchProtocolHost.exe".into()),
+                "SearchProtocolHost.exe".into(),
+                None,
+            )
+            .await;
+        engine
+            .clone()
+            .handle_process_started(
+                5002,
+                Some(r"C:\Windows\System32\conhost.exe".into()),
+                "conhost.exe".into(),
+                None,
+            )
+            .await;
+        engine
+            .clone()
+            .handle_process_started(
+                5003,
+                Some(r"C:\Windows\System32\dllhost.exe".into()),
+                "dllhost.exe".into(),
+                None,
+            )
+            .await;
+        // Zero OS plumbing kills or blocked_attempts!
+        {
+            let term = mock.terminated.lock().expect("lock");
+            assert!(!term.contains(&5001));
+            assert!(!term.contains(&5002));
+            assert!(!term.contains(&5003));
+        }
+
+        // Simulate user trying to launch Chrome spawning 4 child processes in 1 burst:
+        for pid in 6001..=6004 {
+            engine
+                .clone()
+                .handle_process_started(
+                    pid,
+                    Some(r"C:\Program Files\Google\Chrome\Application\chrome.exe".into()),
+                    "chrome.exe".into(),
+                    None,
+                )
+                .await;
+        }
+        // ALL 4 Chrome PIDs must be terminated, but logged ONCE (deduplicated within 5s)!
+        {
+            let term = mock.terminated.lock().expect("lock");
+            for pid in 6001..=6004 {
+                assert!(term.contains(&pid));
+            }
+        }
+        let status_resp = engine
+            .dispatch_request(IpcRequest::GetRepairModeStatus, &ui_peer)
+            .await;
+        match status_resp {
+            IpcResponse::RepairModeStatus(st) => {
+                assert_eq!(st.blocked_attempts_count, 1);
+            }
+            other => panic!("unexpected status: {other:?}"),
+        }
     }
 }

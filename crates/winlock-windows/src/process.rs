@@ -554,6 +554,72 @@ pub fn is_process_minimized_cross_session(pid: u32) -> bool {
         .unwrap_or(false)
 }
 
+unsafe extern "system" fn enum_uwp_child_pids_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    let pids = &mut *(lparam.0 as *mut Vec<u32>);
+    let mut child_pid: u32 = 0;
+    GetWindowThreadProcessId(hwnd, Some(&mut child_pid));
+    if child_pid != 0 && !pids.contains(&child_pid) {
+        pids.push(child_pid);
+    }
+    BOOL(1)
+}
+
+unsafe extern "system" fn enum_visible_window_pids_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    if !IsWindowVisible(hwnd).as_bool() {
+        return BOOL(1);
+    }
+    let pids = &mut *(lparam.0 as *mut Vec<u32>);
+    let mut pid: u32 = 0;
+    GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    if pid != 0 && !pids.contains(&pid) {
+        pids.push(pid);
+    }
+    let mut class_buf = [0u16; 128];
+    let len = GetClassNameW(hwnd, &mut class_buf);
+    if len > 0
+        && String::from_utf16_lossy(&class_buf[..len as usize]) == APPLICATION_FRAME_WINDOW_CLASS
+    {
+        let _ = EnumChildWindows(hwnd, Some(enum_uwp_child_pids_proc), lparam);
+    }
+    BOOL(1)
+}
+
+/// Returns all distinct PIDs that currently own at least one visible top-level window
+/// (including UWP/MSIX `CoreWindow` processes hosted inside `ApplicationFrameWindow`).
+#[must_use]
+pub fn list_visible_window_pids() -> Vec<u32> {
+    let mut pids: Vec<u32> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(
+            Some(enum_visible_window_pids_proc),
+            LPARAM(&mut pids as *mut Vec<u32> as isize),
+        );
+    }
+    pids
+}
+
+/// Session-aware enumeration of all PIDs owning visible top-level windows on the active desktop.
+#[must_use]
+pub fn list_visible_window_pids_cross_session() -> Vec<u32> {
+    let self_session = get_process_session_id(std::process::id()).unwrap_or(1);
+    if self_session != 0 {
+        return list_visible_window_pids();
+    }
+    let target_session = unsafe { WTSGetActiveConsoleSessionId() };
+    if target_session == 0 || target_session == u32::MAX {
+        return Vec::new();
+    }
+    let args = vec!["--session-visible-pids".to_string()];
+    match run_self_in_session_capture(target_session, &args) {
+        Ok(stdout) => stdout
+            .split(',')
+            .filter_map(|part| part.trim().parse::<u32>().ok())
+            .filter(|&p| p != 0)
+            .collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
 /// Returns the active desktop user's idle duration in seconds.
 ///
 /// Queries `WTSGetActiveConsoleSessionId` + `WTSQuerySessionInformationW(..., WTSSessionInfoEx, ...)`

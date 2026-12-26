@@ -37,6 +37,69 @@ const SYSTEM_ROOT_EXCLUDED_NAMES: &[&str] = &[
 /// WinLock's own binaries, excluded only when matching current PID or verified install/dev directory.
 const SELF_PROCESS_NAMES: &[&str] = &["winlock-service.exe", "winlock-ui.exe"];
 
+/// Non-interactive Windows OS background infrastructure binaries residing strictly under
+/// `%SystemRoot%` that Repair Mode must never terminate or log as user launch attempts.
+const REPAIR_MODE_OS_PLUMBING_NAMES: &[&str] = &[
+    "conhost.exe",
+    "dllhost.exe",
+    "sihost.exe",
+    "ctfmon.exe",
+    "taskhostw.exe",
+    "backgroundtaskhost.exe",
+    "searchprotocolhost.exe",
+    "searchfilterhost.exe",
+    "searchindexer.exe",
+    "searchhost.exe",
+    "shellexperiencehost.exe",
+    "startmenuexperiencehost.exe",
+    "textinputhost.exe",
+    "lockapp.exe",
+    "credentialuibroker.exe",
+    "consent.exe",
+    "smartscreen.exe",
+    "pickerhost.exe",
+    "audiodg.exe",
+    "fontdrvhost.exe",
+    "spoolsv.exe",
+    "wmiprvse.exe",
+    "werfault.exe",
+    "wermgr.exe",
+    "tabtip.exe",
+    "chsime.exe",
+    "openwith.exe",
+    "tiworker.exe",
+    "trustedinstaller.exe",
+    "mousocoreworker.exe",
+    "usoclient.exe",
+    "musnotification.exe",
+    "compattelrunner.exe",
+    "dashost.exe",
+    "wudfhost.exe",
+    "sppsvc.exe",
+    "upfc.exe",
+    "ngciso.exe",
+    "bioiso.exe",
+    "lsaiso.exe",
+    "useroobebroker.exe",
+    "securityhealthsystray.exe",
+    "securityhealthservice.exe",
+    "msmpeng.exe",
+    "nissrv.exe",
+    "widgets.exe",
+    "widgetservice.exe",
+    "phoneexperiencehost.exe",
+    "crossdeviceresume.exe",
+    "gamebarpresencewriter.exe",
+    "filecoauth.exe",
+    "locationnotificationwindows.exe",
+    "dataexchangehost.exe",
+    "shellhost.exe",
+    "systemtray.exe",
+    "wlanext.exe",
+    "prevhost.exe",
+    "thumbcache.exe",
+];
+
 /// Active lock challenge grouping one or more suspended processes for a single `app_id`.
 #[derive(Debug, Clone)]
 pub struct PendingChallenge {
@@ -96,7 +159,10 @@ pub struct RuntimeState {
     pub repair_mode_config: RepairModeConfig,
     pub repair_mode_started_at: Option<DateTime<Utc>>,
     pub repair_mode_blocked_attempts: Vec<RepairBlockedAttempt>,
+    pub repair_mode_last_logged: HashMap<String, DateTime<Utc>>,
     pub repair_mode_last_report: Option<RepairSessionReport>,
+    #[cfg(test)]
+    pub skip_close_open_apps_on_repair_enable: bool,
 }
 
 impl RuntimeState {
@@ -139,7 +205,10 @@ impl RuntimeState {
             repair_mode_config: RepairModeConfig::default(),
             repair_mode_started_at: None,
             repair_mode_blocked_attempts: Vec::new(),
+            repair_mode_last_logged: HashMap::new(),
             repair_mode_last_report: None,
+            #[cfg(test)]
+            skip_close_open_apps_on_repair_enable: false,
         }
     }
 
@@ -543,6 +612,53 @@ pub fn is_excluded_process(pid: u32, exe_name: &str, current_pid: u32) -> bool {
 
     SYSTEM_ROOT_EXCLUDED_NAMES.contains(&normalized.as_str())
         || SELF_PROCESS_NAMES.contains(&normalized.as_str())
+}
+
+/// Returns `true` if a process is non-interactive Windows OS background plumbing (Session 0
+/// services, genuine `%SystemRoot%` shell/COM/search helpers, or Edge WebView2 runtime) that
+/// Repair Mode must NOT terminate or log as a blocked user launch attempt.
+#[must_use]
+pub fn is_repair_mode_background_plumbing(
+    exe_name: &str,
+    image_path: Option<&str>,
+    session_id: Option<u32>,
+) -> bool {
+    // Session 0 exclusively hosts non-interactive Windows services and OS background helpers
+    // (e.g. SearchProtocolHost, hardware/backup daemons). Interactive desktop apps run in Session >= 1.
+    if session_id == Some(0) {
+        return true;
+    }
+
+    let normalized = Path::new(exe_name.trim())
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(exe_name.trim())
+        .to_ascii_lowercase();
+    if normalized.is_empty() {
+        return false;
+    }
+
+    let norm_path = image_path
+        .map(normalize_windows_path)
+        .filter(|p| !p.is_empty());
+
+    // Keep Edge WebView2 runtime alive so WinLock's own Tauri UI and Windows widgets never crash.
+    if normalized == "msedgewebview2.exe" {
+        return match norm_path.as_deref() {
+            None => true,
+            Some(path) => path.contains(r"\microsoft\edgewebview\"),
+        };
+    }
+
+    if REPAIR_MODE_OS_PLUMBING_NAMES.contains(&normalized.as_str()) {
+        return match norm_path.as_deref() {
+            // Protected/inaccessible OS process with no readable path -> safely skip.
+            None => true,
+            Some(path) => is_under_windows_root(path),
+        };
+    }
+
+    false
 }
 
 fn is_under_windows_root(normalized_lower_path: &str) -> bool {

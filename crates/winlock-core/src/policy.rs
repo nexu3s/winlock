@@ -634,6 +634,58 @@ impl PolicyEvaluator {
         false
     }
 
+    /// Administrative Windows tools blocked by Repair Mode when `block_system_tools` is enabled.
+    /// Note: `conhost.exe` is intentionally excluded because Windows `csrss.exe` auto-spawns it
+    /// for legitimate background services and scheduled tasks; all interactive shells (`cmd.exe`,
+    /// `powershell.exe`, `pwsh.exe`, `wt.exe`, etc.) remain blocked directly.
+    const BLOCKED_SYSTEM_TOOLS: &'static [&'static str] = &[
+        "taskmgr.exe",
+        "regedit.exe",
+        "cmd.exe",
+        "powershell.exe",
+        "powershell_ise.exe",
+        "pwsh.exe",
+        "wt.exe",
+        "mmc.exe",
+        "control.exe",
+        "systemsettings.exe",
+        "msconfig.exe",
+        "perfmon.exe",
+        "wscript.exe",
+        "cscript.exe",
+        "mshta.exe",
+        "rundll32.exe",
+        "msiexec.exe",
+        "certutil.exe",
+        "bitsadmin.exe",
+        "wmic.exe",
+        "net.exe",
+        "net1.exe",
+        "sc.exe",
+        "taskkill.exe",
+        "reg.exe",
+        "bcdedit.exe",
+        "diskpart.exe",
+    ];
+
+    /// Returns `true` if `exe_name` or its PE `OriginalFilename` matches a restricted Windows
+    /// administrative tool.
+    #[must_use]
+    pub fn is_blocked_system_tool(exe_name: &str, pe_original_filename: Option<&str>) -> bool {
+        let lower = exe_name.trim().to_ascii_lowercase();
+        if Self::BLOCKED_SYSTEM_TOOLS.contains(&lower.as_str()) {
+            return true;
+        }
+        if let Some(orig) = pe_original_filename {
+            let norm = orig.trim().to_ascii_lowercase();
+            let stripped = norm.strip_suffix(".mui").unwrap_or(&norm);
+            if Self::BLOCKED_SYSTEM_TOOLS.contains(&stripped) {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Evaluates whether `exe_name` is permitted to launch while Repair / Lend Allowlist Mode is active,
     /// cross-checking PE `OriginalFilename` so renamed system tools (`cmd.exe` -> `notepad.exe`) or
     /// renamed personal apps (`chrome.exe` -> `notepad.exe`) cannot bypass the allowlist.
@@ -643,37 +695,6 @@ impl PolicyEvaluator {
         exe_name: &str,
         pe_original_filename: Option<&str>,
     ) -> bool {
-        const BLOCKED_SYSTEM_TOOLS: &[&str] = &[
-            "taskmgr.exe",
-            "regedit.exe",
-            "cmd.exe",
-            "powershell.exe",
-            "powershell_ise.exe",
-            "pwsh.exe",
-            "wt.exe",
-            "conhost.exe",
-            "mmc.exe",
-            "control.exe",
-            "systemsettings.exe",
-            "msconfig.exe",
-            "perfmon.exe",
-            "wscript.exe",
-            "cscript.exe",
-            "mshta.exe",
-            "rundll32.exe",
-            "msiexec.exe",
-            "certutil.exe",
-            "bitsadmin.exe",
-            "wmic.exe",
-            "net.exe",
-            "net1.exe",
-            "sc.exe",
-            "taskkill.exe",
-            "reg.exe",
-            "bcdedit.exe",
-            "diskpart.exe",
-        ];
-
         let lower = exe_name.trim().to_ascii_lowercase();
         if lower.is_empty() {
             return false;
@@ -687,15 +708,9 @@ impl PolicyEvaluator {
             })
             .filter(|s| !s.is_empty());
 
-        if config.block_system_tools {
-            if BLOCKED_SYSTEM_TOOLS.contains(&lower.as_str()) {
-                return false;
-            }
-            if let Some(ref orig) = orig_lower {
-                if BLOCKED_SYSTEM_TOOLS.contains(&orig.as_str()) {
-                    return false;
-                }
-            }
+        if config.block_system_tools && Self::is_blocked_system_tool(&lower, orig_lower.as_deref())
+        {
+            return false;
         }
 
         let name_allowed = config

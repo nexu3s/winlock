@@ -40,7 +40,8 @@ use winlock_core::{
 use winlock_ipc::{PipeSecurityMode, PipeServer, DEFAULT_PIPE_NAME};
 use winlock_windows::{
     check_hello_availability, harden_current_process_dacl, hide_process_windows,
-    is_process_minimized, restore_process_windows, start_process_monitor, unprotect_bytes,
+    is_process_minimized, list_visible_window_pids, restore_process_windows, start_process_monitor,
+    unprotect_bytes,
 };
 
 use crate::engine::{ServiceEngine, SessionPowerEvent};
@@ -104,6 +105,10 @@ struct Cli {
     /// Internal Session-1 helper: check whether PID's windows are minimized (prints 1 or 0).
     #[arg(long, hide = true)]
     session_is_minimized: Option<u32>,
+
+    /// Internal Session-1 helper: list comma-separated PIDs owning visible top-level windows.
+    #[arg(long, hide = true)]
+    session_visible_pids: bool,
 }
 
 fn init_tracing() {
@@ -686,6 +691,15 @@ fn main() {
         println!("{}", if is_process_minimized(pid) { "1" } else { "0" });
         return;
     }
+    if cli.session_visible_pids {
+        let csv = list_visible_window_pids()
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        println!("{csv}");
+        return;
+    }
 
     init_tracing();
 
@@ -864,6 +878,8 @@ mod tests {
             false,
         );
         state.argon2_params = Argon2Params::fast_for_tests();
+        // Never close the developer's / CI runner's real desktop apps during live E2E tests!
+        state.skip_close_open_apps_on_repair_enable = true;
         let engine = ServiceEngine::new(state);
 
         let pipe_name = format!(r"\\.\pipe\winlock-service-e2e-{}", Uuid::new_v4());
@@ -993,6 +1009,8 @@ mod tests {
             false,
         );
         state.argon2_params = Argon2Params::fast_for_tests();
+        // Never close the developer's / CI runner's real desktop apps during live E2E tests!
+        state.skip_close_open_apps_on_repair_enable = true;
         let engine = ServiceEngine::new(state);
 
         let pipe_name = format!(r"\\.\pipe\winlock-live-qa-{}", Uuid::new_v4());

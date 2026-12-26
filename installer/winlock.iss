@@ -3,7 +3,7 @@
 ; and winlock-ui.exe (Native Windows 11 WinUI 3 / Mica Alt Desktop App).
 
 #define MyAppName "WinLock"
-#define MyAppVersion "1.0.1"
+#define MyAppVersion "1.0.2"
 #define MyAppPublisher "WinLock (nexu3s)"
 #define MyAppURL "https://github.com/nexu3s/winlock"
 #ifndef MyArch

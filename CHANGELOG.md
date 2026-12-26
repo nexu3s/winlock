@@ -2,6 +2,16 @@
 
 All notable changes to **WinLock** are documented in this file.
 
+## [1.0.2] — Repair Mode Hardening: Auto-Close Open Apps & Zero Background Log Spam
+
+### Improved & Fixed
+- **Automatic closure of already-open disallowed apps on Repair Mode activation:**
+  - Enabling Repair / Guest Mode now immediately hides and closes all already-open disallowed desktop apps (including multi-process browser/Electron child processes), configured locked tray apps, and open restricted admin tools (`Task Manager`, `PowerShell`, `CMD`, `Registry Editor`, `Windows Settings`, etc.) — while preserving allowed apps, Windows OS plumbing, and WinLock itself.
+  - Added fast cross-session visible desktop window PID enumeration (`--session-visible-pids`) so Session 0 `LocalSystem` accurately detects open GUI windows in Session 1.
+- **Eliminated Repair Mode audit log spam from Windows background processes:**
+  - Repair Mode now ignores non-interactive Session 0 background services/daemons (e.g. `SearchProtocolHost.exe`, third-party backup/driver helpers) and genuine `%SystemRoot%` OS infrastructure (`conhost.exe`, `dllhost.exe`, `sihost.exe`, `taskhostw.exe`, `msedgewebview2.exe`, etc.) while keeping all 27 interactive admin tools (including renamed copies) strictly blocked.
+  - Added 5-second per-application audit & report deduplication so multi-process launch bursts (e.g. Chrome spawning 15 helper processes) still terminate every process immediately while recording a single clean entry in the Audit Log and "While you were away" report.
+
 ## [1.0.1] — Hotfix: Instant Already-Running Locking & Embedded Windows Icon
 
 ### Fixed

@@ -37,8 +37,8 @@ pub use process::{
     exe_name_from_path, get_process_image_path, get_process_package_family_name,
     get_process_session_id, get_user_idle_duration_secs, hide_process_windows,
     hide_process_windows_cross_session, is_process_minimized, is_process_minimized_cross_session,
-    restore_process_windows, restore_process_windows_cross_session, resume_process,
-    suspend_process, terminate_process,
+    list_visible_window_pids, list_visible_window_pids_cross_session, restore_process_windows,
+    restore_process_windows_cross_session, resume_process, suspend_process, terminate_process,
 };
 pub use stream_guard::{
     check_bitlocker_status, detect_active_stream_triggers, parse_hotkey_chord,
