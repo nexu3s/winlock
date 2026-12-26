@@ -409,7 +409,7 @@ fn run_self_in_session_capture(target_session_id: u32, args: &[String]) -> WinRe
     };
     let mut read_pipe = HANDLE::default();
     let mut write_pipe = HANDLE::default();
-    unsafe { CreatePipe(&mut read_pipe, &mut write_pipe, Some(&sa), 4096) }
+    unsafe { CreatePipe(&mut read_pipe, &mut write_pipe, Some(&sa), 65_536) }
         .map_err(WinError::Win32)?;
     let _read_guard = OwnedHandle(read_pipe);
     let mut write_guard = Some(OwnedHandle(write_pipe));
@@ -456,31 +456,47 @@ fn run_self_in_session_capture(target_session_id: u32, args: &[String]) -> WinRe
     // Close our copy of the write end so ReadFile hits EOF when the child exits.
     drop(write_guard.take());
 
+    // Drain stdout concurrently on a tiny reader thread so >64KB output can never deadlock
+    // WaitForSingleObject on the pipe buffer.
+    let read_raw = read_pipe.0 as isize;
+    let reader_handle = std::thread::Builder::new()
+        .name("winlock-session-pipe-drain".into())
+        .spawn(move || {
+            let h = HANDLE(read_raw as *mut c_void);
+            let mut output = Vec::new();
+            let mut chunk = [0u8; 1024];
+            loop {
+                let mut bytes_read: u32 = 0;
+                let ok = unsafe { ReadFile(h, Some(&mut chunk), Some(&mut bytes_read), None) };
+                if ok.is_err() || bytes_read == 0 {
+                    break;
+                }
+                output.extend_from_slice(&chunk[..bytes_read as usize]);
+                if output.len() >= 65_536 {
+                    break;
+                }
+            }
+            output
+        })
+        .ok();
+
     let wait_res = unsafe { WaitForSingleObject(pi.hProcess, 1_500) };
     if wait_res != WAIT_OBJECT_0 {
-        // Never leave a timed-out helper holding the pipe write handle open (which would block ReadFile forever).
         unsafe {
             let _ = TerminateProcess(pi.hProcess, 1);
             let _ = WaitForSingleObject(pi.hProcess, 250);
+        }
+        if let Some(h) = reader_handle {
+            let _ = h.join();
         }
         return Err(WinError::InvalidArgument(
             "session helper timed out and was terminated".into(),
         ));
     }
 
-    let mut output = Vec::new();
-    let mut chunk = [0u8; 512];
-    loop {
-        let mut bytes_read: u32 = 0;
-        let ok = unsafe { ReadFile(read_pipe, Some(&mut chunk), Some(&mut bytes_read), None) };
-        if ok.is_err() || bytes_read == 0 {
-            break;
-        }
-        output.extend_from_slice(&chunk[..bytes_read as usize]);
-        if output.len() >= 16_384 {
-            break;
-        }
-    }
+    let output = reader_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
 
     Ok(String::from_utf8_lossy(&output).trim().to_string())
 }
@@ -629,6 +645,11 @@ pub fn list_visible_window_pids_cross_session() -> Vec<u32> {
 pub fn get_user_idle_duration_secs() -> u64 {
     if let Some(secs) = query_wts_active_session_idle_secs() {
         return secs;
+    }
+    // Never fall back to GetLastInputInfo() in Session 0 (LocalSystem) because Session 0
+    // receives zero keyboard/mouse input and returns system uptime, causing instant relock loops!
+    if get_process_session_id(std::process::id()) == Some(0) {
+        return 0;
     }
     query_last_input_info_secs().unwrap_or(0)
 }

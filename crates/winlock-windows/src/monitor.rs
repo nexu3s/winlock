@@ -335,7 +335,11 @@ fn start_etw_monitor(tx: mpsc::Sender<ProcessEvent>) -> WinResult<EtwMonitorPart
     }
 
     let stop_flag = Arc::new(AtomicBool::new(false));
-    let initial_pids: HashSet<u32> = snapshot_pids().into_iter().map(|(pid, _, _)| pid).collect();
+    let initial_pids: HashSet<u32> = snapshot_pids()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(pid, _, _)| pid)
+        .collect();
     let known_pids = Arc::new(Mutex::new(initial_pids));
     let ctx = Box::new(EtwCallbackContext {
         tx: tx.clone(),
@@ -421,14 +425,20 @@ fn start_etw_monitor(tx: mpsc::Sender<ProcessEvent>) -> WinResult<EtwMonitorPart
     let fast_accel_worker = std::thread::Builder::new()
         .name("winlock-etw-fast-accel".into())
         .spawn(move || {
-            let mut prev_snapshot: HashSet<u32> =
-                snapshot_pids().into_iter().map(|(pid, _, _)| pid).collect();
+            let mut prev_snapshot: HashSet<u32> = snapshot_pids()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(pid, _, _)| pid)
+                .collect();
             while !accel_stop.load(Ordering::Relaxed) {
                 std::thread::sleep(Duration::from_millis(12));
                 if accel_stop.load(Ordering::Relaxed) {
                     break;
                 }
-                let current = snapshot_pids();
+                let Some(current) = snapshot_pids() else {
+                    // Transient Toolhelp32 failure: never wipe prev_snapshot or emit bogus Stops!
+                    continue;
+                };
                 let mut current_pids = HashSet::with_capacity(current.len());
 
                 for (pid, parent_pid, raw_name) in current {
@@ -519,10 +529,14 @@ unsafe extern "system" fn etw_event_record_callback(event_record: *mut EVENT_REC
     let event_id = record.EventHeader.EventDescriptor.Id;
     match event_id {
         1 => {
-            // ProcessStart (deduplicated against the 12ms fast-path accelerator)
+            // ProcessStart (deduplicated against the 12ms fast-path accelerator).
+            // Skip stale delayed ETW start events for processes that already exited.
             let Some(pid) = tdh_read_u32(record, "ProcessID") else {
                 return;
             };
+            if !is_pid_still_alive(pid) {
+                return;
+            }
             let newly_seen = ctx
                 .known_pids
                 .lock()
@@ -549,8 +563,12 @@ unsafe extern "system" fn etw_event_record_callback(event_record: *mut EVENT_REC
             });
         }
         2 => {
-            // ProcessStop
+            // ProcessStop: verify PID is not already reused by a newer live process before
+            // removing from known_pids (defeats delayed 1s ETW flush vs PID reuse!).
             if let Some(pid) = tdh_read_u32(record, "ProcessID") {
+                if is_pid_still_alive(pid) {
+                    return;
+                }
                 let was_present = ctx
                     .known_pids
                     .lock()
@@ -717,9 +735,32 @@ fn query_dos_drive_mappings() -> Vec<(String, String)> {
 //  are intercepted and suspended before their GUI window paints!)
 // ---------------------------------------------------------------------------
 
-fn snapshot_pids() -> Vec<(u32, u32, String)> {
+fn is_pid_still_alive(pid: u32) -> bool {
+    if pid <= 4 {
+        return true;
+    }
+    let Ok(handle) = (unsafe {
+        windows::Win32::System::Threading::OpenProcess(
+            windows::Win32::System::Threading::PROCESS_QUERY_LIMITED_INFORMATION,
+            false,
+            pid,
+        )
+    }) else {
+        return false;
+    };
+    let mut exit_code: u32 = 0;
+    let ok =
+        unsafe { windows::Win32::System::Threading::GetExitCodeProcess(handle, &mut exit_code) }
+            .is_ok();
+    unsafe {
+        let _ = CloseHandle(handle);
+    }
+    ok && exit_code == 259 // STILL_ACTIVE
+}
+
+fn snapshot_pids() -> Option<Vec<(u32, u32, String)>> {
     let Ok(snap) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
-        return Vec::new();
+        return None;
     };
     let mut results = Vec::with_capacity(256);
     let mut entry = PROCESSENTRY32W {
@@ -747,7 +788,11 @@ fn snapshot_pids() -> Vec<(u32, u32, String)> {
     unsafe {
         let _ = CloseHandle(snap);
     }
-    results
+    if results.is_empty() {
+        None
+    } else {
+        Some(results)
+    }
 }
 
 fn start_fast_snapshot_monitor(
@@ -759,8 +804,11 @@ fn start_fast_snapshot_monitor(
     let worker = std::thread::Builder::new()
         .name("winlock-dev-fast-snap".into())
         .spawn(move || {
-            let mut known: HashSet<u32> =
-                snapshot_pids().into_iter().map(|(pid, _, _)| pid).collect();
+            let mut known: HashSet<u32> = snapshot_pids()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(pid, _, _)| pid)
+                .collect();
 
             while !thread_stop.load(Ordering::Relaxed) {
                 std::thread::sleep(Duration::from_millis(20));
@@ -768,7 +816,9 @@ fn start_fast_snapshot_monitor(
                     break;
                 }
 
-                let current = snapshot_pids();
+                let Some(current) = snapshot_pids() else {
+                    continue;
+                };
                 let mut current_pids = HashSet::with_capacity(current.len());
 
                 for (pid, parent_pid, raw_name) in current {

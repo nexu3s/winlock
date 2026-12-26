@@ -3,8 +3,9 @@
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
+use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 use windows::core::HSTRING;
@@ -15,9 +16,10 @@ use windows::Win32::Graphics::Dwm::{
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegDeleteValueW, RegNotifyChangeKeyValue, RegOpenKeyExW, RegQueryValueExW,
-    RegSetValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_NOTIFY, KEY_READ,
-    KEY_SET_VALUE, REG_DWORD, REG_NOTIFY_CHANGE_LAST_SET, REG_SZ, REG_VALUE_TYPE,
+    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegNotifyChangeKeyValue, RegOpenKeyExW,
+    RegQueryValueExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_NOTIFY,
+    KEY_READ, KEY_SET_VALUE, REG_DWORD, REG_NOTIFY_CHANGE_LAST_SET, REG_OPTION_NON_VOLATILE,
+    REG_SZ, REG_VALUE_TYPE,
 };
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -215,12 +217,16 @@ pub fn set_windows_autostart_enabled(enabled: bool, exe_path: &str) -> WinResult
     const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     let mut hkey = HKEY::default();
     let status = unsafe {
-        RegOpenKeyExW(
+        RegCreateKeyExW(
             HKEY_CURRENT_USER,
             &HSTRING::from(RUN_KEY),
             0,
+            None,
+            REG_OPTION_NON_VOLATILE,
             KEY_SET_VALUE,
+            None,
             &mut hkey,
+            None,
         )
     };
     if status != ERROR_SUCCESS {
@@ -244,7 +250,7 @@ pub fn set_windows_autostart_enabled(enabled: bool, exe_path: &str) -> WinResult
         }
     } else {
         let _ = unsafe { RegDeleteValueW(hkey, &HSTRING::from("WinLock")) };
-        // Also attempt HKLM cleanup if running elevated (harmlessly ignored for standard users).
+        // Also attempt HKLM cleanup if present; report explicit AccessDenied if HKLM entry remains.
         let mut hklm_key = HKEY::default();
         if unsafe {
             RegOpenKeyExW(
@@ -258,6 +264,8 @@ pub fn set_windows_autostart_enabled(enabled: bool, exe_path: &str) -> WinResult
         {
             let _g = OwnedRegKey(hklm_key);
             let _ = unsafe { RegDeleteValueW(hklm_key, &HSTRING::from("WinLock")) };
+        } else if get_windows_autostart_enabled() {
+            return Err(WinError::AccessDenied);
         }
     }
     Ok(())
@@ -423,10 +431,16 @@ fn decode_wallpaper_thumb_gdiplus(
     }
 }
 
+type WallpaperCacheEntry = (String, u64, u64, (u8, u8, u8, String));
+
+fn wallpaper_mica_cache() -> &'static Mutex<Option<WallpaperCacheEntry>> {
+    static CACHE: OnceLock<Mutex<Option<WallpaperCacheEntry>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(None))
+}
+
 /// Samples the active Windows desktop wallpaper (`TranscodedWallpaper` or registry `WallPaper`)
 /// into a tiny smooth Gaussian-blurred PNG data URI (~4 KB) plus dominant RGB.
-/// Rendering this persistent wallpaper Mica layer directly ensures zero color jump when the
-/// user clicks the Windows Taskbar or another window (unlike DWM Mica, which drops to flat gray).
+/// Cached by `(path, len, mtime)` so repeated `query_system_theme()` calls return in <0.1ms.
 fn sample_desktop_wallpaper_mica() -> Option<(u8, u8, u8, String)> {
     let mut candidates = Vec::new();
     if let Some(appdata) = std::env::var_os("APPDATA") {
@@ -443,6 +457,25 @@ fn sample_desktop_wallpaper_mica() -> Option<(u8, u8, u8, String)> {
         let p = std::path::PathBuf::from(reg_wp.trim());
         if p.exists() {
             candidates.push(p);
+        }
+    }
+
+    let first_path = candidates.first()?;
+    let meta = std::fs::metadata(first_path).ok();
+    let cache_path = first_path.to_string_lossy().to_ascii_lowercase();
+    let cache_len = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+    let cache_mtime = meta
+        .as_ref()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    if let Ok(guard) = wallpaper_mica_cache().lock() {
+        if let Some((ref p, len, mtime, ref cached)) = *guard {
+            if *p == cache_path && len == cache_len && mtime == cache_mtime {
+                return Some(cached.clone());
+            }
         }
     }
 
@@ -483,12 +516,18 @@ fn sample_desktop_wallpaper_mica() -> Option<(u8, u8, u8, String)> {
     let b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &png_bytes);
     let data_uri = format!("data:image/png;base64,{b64}");
 
-    Some((
+    let sampled = (
         (sum_r / count).min(255) as u8,
         (sum_g / count).min(255) as u8,
         (sum_b / count).min(255) as u8,
         data_uri,
-    ))
+    );
+
+    if let Ok(mut guard) = wallpaper_mica_cache().lock() {
+        *guard = Some((cache_path, cache_len, cache_mtime, sampled.clone()));
+    }
+
+    Some(sampled)
 }
 
 /// Builds a full Fluent 2 accent ramp from raw `(r, g, b)` and dark-mode state.

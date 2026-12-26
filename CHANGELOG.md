@@ -2,6 +2,22 @@
 
 All notable changes to **WinLock** are documented in this file.
 
+## [1.0.3] — Comprehensive Stability, Security & UX Hardening Release
+
+### Fixed (Backend & Security)
+- **Eliminated double-suspension permanent freeze (`suspended_pids`):** Added an atomic single-source-of-truth `suspended_pids` set so editing locked apps, triggering `LockAllNow`, or Stream Guard/Auto-Relock can never call `NtSuspendProcess` twice on the same PID.
+- **Zero data-loss auto-relock & Stream Guard:** Already-running apps re-locked by `Win+L` / Sleep, Idle, Minimize, `LockAllNow`, or Stream Guard now safely park instead of terminating after the prompt timeout or when no UI subscriber is attached.
+- **Closed `is_under_windows_root` path-spoofing bypass:** Strictly validates `%SystemRoot%\`, `\SystemRoot\`, or `\Device\HarddiskVolume<N>\Windows\` instead of substring matching.
+- **Persisted Repair Mode across Windows reboots & service restarts:** Active Repair Mode state is stored encrypted in `vault.db` and automatically restored when `WinLockService` starts.
+- **Fixed Session-0 Stream Guard Windows Toast suppression:** Uses `WTSQueryUserToken` + `HKEY_USERS\<ActiveUserSid>` so notification muting actually works under `LocalSystem` and always restores on shutdown, pause, or disabling the toggle.
+- **Eliminated 1-second icon/PNG CPU churn & blocking disk hashing:** Added `list_running_processes_fast()` (no icon extraction) for service loops, offloaded PE hashing to `spawn_blocking`, ignored generic runtime `OriginalFilename`s (`electron.exe`, `chrome.exe`, etc.), fixed Repair Mode aliases (`SnippingTool.exe`, `CalculatorApp.exe`), fixed multi-process `on_minimize`, prevented Session-0 idle fallback to system uptime, fixed `totp_code: Some("")` trimming, reconciled inactive parked apps on profile/group switch, fixed ETW PID-reuse / transient snapshot races, and fixed BitLocker status detection via Windows Shell `System.Volume.BitLockerProtection`.
+
+### Fixed (Desktop UI & Tauri Host)
+- **Fixed Quit (`×` / Tray Quit) while locked:** Quit authentication modal now renders across locked and onboarding views, and allows closing cleanly in Quit mode when `winlock-service` is offline.
+- **Added IPC request timeouts & fixed service-restart overlay freeze:** Added 15s IPC timeouts, moved tray profile refresh off the event loop, cleared dead `lock-overlay` prompts on service disconnect, and cleared cached admin tokens after credential mutations.
+- **Zero startup freeze / zero `--minimized` window flash:** Cached desktop Wallpaper Mica sampling, made theme commands async, and hid `main` until `setup()` confirms `--minimized` is absent.
+- **Upgraded `AuthPromptModal`, `LockOverlay`, & Fluent Controls:** Added 2-step TOTP + Escape support to `AuthPromptModal`, fixed `LockOverlay` queue transitions and listener stability, fixed `SettingsExpander` chevron click, fixed `FluentSelect` scroll clipping, fixed numeric timeout inputs, bound Manual Stream Guard toggle to `manual_override`, auto-appended `.exe` in allowlist/trigger inputs, passed active filters + `details` to Audit CSV export, and made `About` version dynamic.
+
 ## [1.0.2] — Repair Mode Hardening: Auto-Close Open Apps & Zero Background Log Spam
 
 ### Improved & Fixed

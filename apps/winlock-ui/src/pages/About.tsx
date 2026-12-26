@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Code2, Cpu, Heart, Lock, RefreshCw, ShieldCheck } from "lucide-react";
 import { tauriApi } from "../api/tauri";
+import pkg from "../../package.json";
 import winlockLogo from "../assets/winlock-logo.png";
 import {
   FluentInfoBar,
@@ -26,7 +27,7 @@ export const About: React.FC = () => {
     } catch {
       setUpdateResult({
         status: "offline",
-        current_version: "1.0.0",
+        current_version: pkg.version,
         latest_version: null,
         release_url: "https://github.com/nexu3s/winlock/releases",
         detail: null,
@@ -50,7 +51,9 @@ export const About: React.FC = () => {
             className="w-16 h-16 object-contain shrink-0"
           />
           <div className="min-w-0">
-            <div className="text-[18px] font-semibold">WinLock v1.0.0</div>
+            <div className="text-[18px] font-semibold">
+              WinLock v{pkg.version}
+            </div>
             <div
               className="text-[13px] mt-0.5"
               style={{ color: "var(--text-muted)" }}

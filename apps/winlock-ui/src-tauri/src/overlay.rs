@@ -48,6 +48,7 @@ pub fn show_lock_overlay(app: &AppHandle) {
         warn!(error = %err, "Failed to apply WDA_EXCLUDEFROMCAPTURE prior to showing overlay");
     }
 
+    let _ = win.unminimize();
     let _ = win.center();
     let _ = win.set_always_on_top(true);
     let _ = win.show();

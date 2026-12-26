@@ -253,8 +253,16 @@ export const tauriApi = {
   isMainWindowVisible: () => invoke<boolean>("is_main_window_visible"),
   checkGithubUpdates: () =>
     invoke<UpdateCheckResult>("check_github_updates"),
-  exportAuditLogsCsv: (outputPath: string) =>
-    invoke<number>("export_audit_logs_csv", { outputPath }),
+  exportAuditLogsCsv: (
+    outputPath: string,
+    eventKind: AuditEventKind | null = null,
+    search: string | null = null
+  ) =>
+    invoke<number>("export_audit_logs_csv", {
+      outputPath,
+      eventKind,
+      search,
+    }),
 };
 
 export const tauriEvents = {

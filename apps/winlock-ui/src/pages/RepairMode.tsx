@@ -101,8 +101,9 @@ export const RepairMode: React.FC = () => {
 
   const handleAddAllowed = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = newAllowed.trim().toLowerCase();
-    if (!cleaned) return;
+    const raw = newAllowed.trim().toLowerCase();
+    if (!raw) return;
+    const cleaned = raw.includes(".") ? raw : `${raw}.exe`;
     if (draftConfig.allowed_exe_names.some((a) => a.toLowerCase() === cleaned)) {
       setNewAllowed("");
       return;

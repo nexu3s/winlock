@@ -103,12 +103,24 @@ export function FluentSelect<T extends string = string>({
       }
       setOpen(false);
     };
-    const onScrollOrResize = () => computePosition();
+    const onScrollOrResize = (ev?: Event) => {
+      if (ev && ev.target instanceof Node && menuRef.current?.contains(ev.target)) {
+        return;
+      }
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (rect && (rect.top < 46 || rect.bottom > window.innerHeight)) {
+        setOpen(false);
+        return;
+      }
+      computePosition();
+    };
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === "Escape") {
         ev.preventDefault();
         setOpen(false);
         triggerRef.current?.focus();
+      } else if (options.length === 0) {
+        return;
       } else if (ev.key === "ArrowDown") {
         ev.preventDefault();
         setHighlightedIdx((i) => (i + 1) % options.length);
@@ -495,11 +507,15 @@ export const SettingsExpander: React.FC<SettingsExpanderProps> = ({
             )}
           </div>
         </div>
-        <div
-          className="flex items-center gap-3 shrink-0"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {action}
+        <div className="flex items-center gap-3 shrink-0">
+          {action && (
+            <div
+              className="flex items-center gap-2 shrink-0"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {action}
+            </div>
+          )}
           <ChevronDown
             className="wl-transition w-4 h-4 shrink-0"
             style={{

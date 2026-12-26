@@ -16,8 +16,8 @@ pub mod stream_guard;
 pub mod theme;
 
 pub use apps::{
-    extract_icon_data_uri, list_running_apps, list_running_processes, resolve_lnk_target,
-    scan_uwp_apps, scan_win32_apps, AppKind, DiscoveredApp, RunningProcess,
+    extract_icon_data_uri, list_running_apps, list_running_processes, list_running_processes_fast,
+    resolve_lnk_target, scan_uwp_apps, scan_win32_apps, AppKind, DiscoveredApp, RunningProcess,
 };
 pub use dpapi::{protect_bytes, unprotect_bytes, DpapiScope};
 pub use error::{WinError, WinResult};

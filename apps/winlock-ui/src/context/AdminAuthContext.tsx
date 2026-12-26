@@ -60,6 +60,12 @@ export const AdminAuthProvider: React.FC<{
   const clearAdminToken = useCallback(() => {
     tokenRef.current = null;
     setAdminTokenState(null);
+    setPendingPrompt((cur) => {
+      if (cur) {
+        cur.reject(new AuthCancelledError());
+      }
+      return null;
+    });
     void tauriApi.clearCachedAdminToken().catch(() => {});
   }, []);
 

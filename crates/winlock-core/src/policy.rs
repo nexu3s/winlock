@@ -243,6 +243,11 @@ pub struct UiAndSecuritySettings {
     pub stream_guard: StreamGuardConfig,
     #[serde(default)]
     pub repair_mode_defaults: RepairModeConfig,
+    /// Persisted active Repair Mode flag so lockdown survives Windows reboots / service restarts.
+    #[serde(default)]
+    pub repair_mode_active: bool,
+    #[serde(default)]
+    pub repair_mode_started_at: Option<DateTime<Utc>>,
 }
 
 impl Default for UiAndSecuritySettings {
@@ -257,6 +262,8 @@ impl Default for UiAndSecuritySettings {
             global_policy: LockPolicy::default(),
             stream_guard: StreamGuardConfig::default(),
             repair_mode_defaults: RepairModeConfig::default(),
+            repair_mode_active: false,
+            repair_mode_started_at: None,
         }
     }
 }
@@ -603,6 +610,27 @@ impl PolicyEvaluator {
         true
     }
 
+    /// Generic runtime / launcher PE `OriginalFilename` values shared by many unrelated
+    /// Windows apps (Electron, Chromium forks, Squirrel updaters, JVM/Python/Unity runtimes)
+    /// that must NEVER match solely by `OriginalFilename`.
+    const GENERIC_PE_ORIGINAL_FILENAMES: &'static [&'static str] = &[
+        "electron.exe",
+        "chrome.exe",
+        "msedge.exe",
+        "msedgewebview2.exe",
+        "update.exe",
+        "launcher.exe",
+        "javaw.exe",
+        "java.exe",
+        "python.exe",
+        "pythonw.exe",
+        "dotnet.exe",
+        "unityplayer.exe",
+        "nw.exe",
+        "node.exe",
+        "apphost.exe",
+    ];
+
     /// Check whether a running/launched process matches a [`LockedApp`] rule,
     /// including cryptographic SHA-256 and PE `OriginalFilename` anti-rename checks.
     #[must_use]
@@ -626,7 +654,12 @@ impl PolicyEvaluator {
             if let (Some(app_orig), Some(p_orig)) =
                 (&app.pe_original_filename, proc_pe_original_filename)
             {
-                if !app_orig.is_empty() && app_orig.trim().eq_ignore_ascii_case(p_orig.trim()) {
+                let norm_app_orig = app_orig.trim().to_ascii_lowercase();
+                let norm_p_orig = p_orig.trim().to_ascii_lowercase();
+                if !norm_app_orig.is_empty()
+                    && !Self::GENERIC_PE_ORIGINAL_FILENAMES.contains(&norm_app_orig.as_str())
+                    && norm_app_orig == norm_p_orig
+                {
                     return true;
                 }
             }
@@ -721,15 +754,33 @@ impl PolicyEvaluator {
             return false;
         }
 
-        // Anti-rename check: if the binary exposes a PE OriginalFilename (e.g. `chrome.exe`
-        // or `cmd.exe` copied as `notepad.exe`), the original filename MUST ALSO be allowed.
+        // Anti-rename check: block renamed administrative tools (`cmd.exe` copied as `notepad.exe`)
+        // and renamed third-party apps whose PE `OriginalFilename` is clearly a different known
+        // browser/chat/personal executable, while permitting legitimate Windows/64-bit apps whose
+        // PE `OriginalFilename` differs from their filename (e.g., `SnippingTool.exe` -> `ScreenSketch.exe`,
+        // `CalculatorApp.exe` -> `Calculator.exe`, `cpuz_x64.exe` -> `cpuz.exe`).
         if let Some(ref orig) = orig_lower {
-            let orig_allowed = config
-                .allowed_exe_names
-                .iter()
-                .any(|allowed| allowed.trim().eq_ignore_ascii_case(orig));
-            if !orig_allowed {
-                return false;
+            let orig_is_known_alias = matches!(
+                (lower.as_str(), orig.as_str()),
+                ("snippingtool.exe", "screensketch.exe")
+                    | ("calculatorapp.exe", "calculator.exe")
+                    | ("notepad.exe", "notepad.exe")
+                    | ("msedge.exe", "msedge.exe")
+                    | ("chrome.exe", "chrome.exe")
+            ) || orig.strip_suffix(".dll").is_some();
+
+            if !orig_is_known_alias {
+                let orig_allowed = config
+                    .allowed_exe_names
+                    .iter()
+                    .any(|allowed| allowed.trim().eq_ignore_ascii_case(orig));
+                let shares_stem = lower
+                    .strip_suffix(".exe")
+                    .zip(orig.strip_suffix(".exe"))
+                    .is_some_and(|(a, b)| a.starts_with(b) || b.starts_with(a));
+                if !orig_allowed && !shares_stem {
+                    return false;
+                }
             }
         }
 

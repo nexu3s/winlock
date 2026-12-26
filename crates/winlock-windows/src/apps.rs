@@ -670,12 +670,34 @@ fn read_reg_string(hkey: HKEY, value_name: &str) -> Option<String> {
         wide.push(code);
     }
 
-    let text = String::from_utf16_lossy(&wide).trim().to_string();
+    let mut text = String::from_utf16_lossy(&wide).trim().to_string();
+    if value_type == REG_EXPAND_SZ && text.contains('%') {
+        text = expand_env_strings(&text);
+    }
     if text.is_empty() {
         None
     } else {
         Some(text)
     }
+}
+
+fn expand_env_strings(input: &str) -> String {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn ExpandEnvironmentStringsW(src: *const u16, dst: *mut u16, size: u32) -> u32;
+    }
+    let wide: Vec<u16> = input.encode_utf16().chain(std::iter::once(0)).collect();
+    let needed = unsafe { ExpandEnvironmentStringsW(wide.as_ptr(), std::ptr::null_mut(), 0) };
+    if needed == 0 || needed > 32_768 {
+        return input.to_string();
+    }
+    let mut out = vec![0u16; needed as usize];
+    let written = unsafe { ExpandEnvironmentStringsW(wide.as_ptr(), out.as_mut_ptr(), needed) };
+    if written == 0 || written > needed {
+        return input.to_string();
+    }
+    let end = out.iter().position(|&c| c == 0).unwrap_or(out.len());
+    String::from_utf16_lossy(&out[..end]).trim().to_string()
 }
 
 pub(crate) fn is_noise_uninstall_entry(name: &str) -> bool {
@@ -1206,9 +1228,19 @@ fn read_png_file_as_data_uri(path: &Path) -> Option<String> {
 // Running Processes Snapshot (ToolHelp32)
 // ---------------------------------------------------------------------------
 
+/// Ultra-fast snapshot of running non-kernel processes WITHOUT icon extraction or PNG encoding.
+/// Used by background service loops (Stream Guard, Repair Mode, Lock-All) to avoid GDI/CPU churn.
+pub fn list_running_processes_fast() -> WinResult<Vec<RunningProcess>> {
+    list_running_processes_impl(false)
+}
+
 /// Lists all running non-kernel processes using `CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)`,
 /// enriched with executable paths, UWP package family names, and cached base64 PNG icons.
 pub fn list_running_processes() -> WinResult<Vec<RunningProcess>> {
+    list_running_processes_impl(true)
+}
+
+fn list_running_processes_impl(include_icons: bool) -> WinResult<Vec<RunningProcess>> {
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }?;
     let _snap_guard = OwnedHandle(snapshot);
 
@@ -1235,9 +1267,13 @@ pub fn list_running_processes() -> WinResult<Vec<RunningProcess>> {
             let name = String::from_utf16_lossy(&entry.szExeFile[..nul_pos]);
             let exe_path = get_process_image_path(pid).ok();
             let package_family_name = get_process_package_family_name(pid).ok().flatten();
-            let icon_data_uri = exe_path
-                .as_deref()
-                .and_then(|p| cached_icon_extract(&mut icon_cache, p));
+            let icon_data_uri = if include_icons {
+                exe_path
+                    .as_deref()
+                    .and_then(|p| cached_icon_extract(&mut icon_cache, p))
+            } else {
+                None
+            };
 
             results.push(RunningProcess {
                 pid,

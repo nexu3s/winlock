@@ -60,8 +60,11 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            tray::show_main_window(app);
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // Respect `--minimized` if triggered by autostart while already running.
+            if !args.iter().any(|a| a.eq_ignore_ascii_case("--minimized")) {
+                tray::show_main_window(app);
+            }
         }))
         .manage(app_state)
         .manage(TrayState::new())
@@ -73,12 +76,20 @@ pub fn run() {
             apply_backdrop_for_app(app.handle(), sys_theme.is_dark, WindowBackdrop::MicaAlt);
 
             // Support silent background startup in System Tray on Windows logon (`winlock-ui.exe --minimized`).
-            // Keep main_window_visible=false so AppLockGate never pops up Windows Hello automatically on boot!
-            if std::env::args().any(|arg| arg.eq_ignore_ascii_case("--minimized")) {
-                let state = app.state::<Arc<AppState>>();
+            // Main window starts hidden in tauri.conf.json so `--minimized` never flashes a window!
+            let start_minimized =
+                std::env::args().any(|arg| arg.eq_ignore_ascii_case("--minimized"));
+            let state = app.state::<Arc<AppState>>();
+            if start_minimized {
                 state.main_window_visible.store(false, Ordering::SeqCst);
                 if let Some(main_win) = app.get_webview_window("main") {
                     let _ = main_win.hide();
+                }
+            } else {
+                state.main_window_visible.store(true, Ordering::SeqCst);
+                if let Some(main_win) = app.get_webview_window("main") {
+                    let _ = main_win.show();
+                    let _ = main_win.set_focus();
                 }
             }
 
@@ -152,6 +163,10 @@ pub fn run() {
                                 st.set_admin_token(None).await;
                                 let _ = app_handle.emit("winlock://ui-locked", ());
                             });
+                        } else if !state.is_service_connected() {
+                            // If winlock-service is offline in Quit mode, allow closing cleanly instead of trapping the user.
+                            state.allow_exit.store(true, Ordering::SeqCst);
+                            window.app_handle().exit(0);
                         } else {
                             // Even in "Quit on Close" mode, quitting requires master auth (SEC-03).
                             let _ = window.app_handle().emit("winlock://open-quit-auth", ());

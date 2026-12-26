@@ -529,13 +529,20 @@ export const Settings: React.FC<SettingsProps> = ({ status }) => {
                   type="number"
                   min={15}
                   max={600}
-                  value={settings.prompt_timeout_secs}
-                  onChange={(e) =>
+                  value={settings.prompt_timeout_secs === 0 ? "" : settings.prompt_timeout_secs}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
                     setSettings({
                       ...settings,
-                      prompt_timeout_secs: Math.max(
-                        15,
-                        Number(e.target.value) || 120
+                      prompt_timeout_secs: raw === "" ? 0 : Math.min(600, Number(raw) || 0),
+                    });
+                  }}
+                  onBlur={() =>
+                    setSettings({
+                      ...settings,
+                      prompt_timeout_secs: Math.min(
+                        600,
+                        Math.max(15, settings.prompt_timeout_secs || 120)
                       ),
                     })
                   }

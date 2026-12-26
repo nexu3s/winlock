@@ -9,7 +9,7 @@ members = [
 exclude = ["apps/winlock-ui/src-tauri"]
 
 [workspace.package]
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/nexu3s/winlock"

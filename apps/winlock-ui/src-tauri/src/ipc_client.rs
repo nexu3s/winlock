@@ -54,10 +54,30 @@ impl AppState {
     }
 
     pub async fn send_request(&self, request: IpcRequest) -> Result<IpcResponse, String> {
+        let mutates_credentials = matches!(
+            request,
+            IpcRequest::UpdateAuthMethod { .. }
+                | IpcRequest::ConfirmTotpSetup { .. }
+                | IpcRequest::DisableAuthMethod { .. }
+                | IpcRequest::ResetCredentialsWithRecoveryKey { .. }
+                | IpcRequest::ImportEncryptedBackup { .. }
+                | IpcRequest::LockAllNow
+        );
         let mut guard = self.rpc_client.lock().await;
 
         if guard.is_none() {
-            let client = PipeRpcClient::connect(&self.pipe_name).await.map_err(|e| {
+            let client = tokio::time::timeout(
+                Duration::from_secs(5),
+                PipeRpcClient::connect(&self.pipe_name),
+            )
+            .await
+            .map_err(|_| {
+                format!(
+                    "Timed out connecting to winlock-service ({})",
+                    self.pipe_name
+                )
+            })?
+            .map_err(|e| {
                 format!(
                     "Failed to connect to winlock-service ({}): {e}",
                     self.pipe_name
@@ -67,7 +87,17 @@ impl AppState {
         }
 
         let first_attempt = match guard.as_ref() {
-            Some(client) => client.request(request.clone()).await,
+            Some(client) => {
+                match tokio::time::timeout(Duration::from_secs(15), client.request(request.clone()))
+                    .await
+                {
+                    Ok(res) => res,
+                    Err(_) => {
+                        *guard = None;
+                        return Err("IPC request timed out waiting for winlock-service".into());
+                    }
+                }
+            }
             None => unreachable!(),
         };
 
@@ -76,13 +106,18 @@ impl AppState {
             Err(err) => {
                 debug!(error = %err, "IPC request failed on cached pipe; reconnecting once");
                 *guard = None;
-                let client = PipeRpcClient::connect(&self.pipe_name)
-                    .await
-                    .map_err(|e| format!("Service unavailable ({}): {e}", self.pipe_name))?;
-                let retry_res = client
-                    .request(request)
-                    .await
-                    .map_err(|e| format!("IPC request failed after reconnect: {e}"))?;
+                let client = tokio::time::timeout(
+                    Duration::from_secs(5),
+                    PipeRpcClient::connect(&self.pipe_name),
+                )
+                .await
+                .map_err(|_| format!("Service reconnect timed out ({})", self.pipe_name))?
+                .map_err(|e| format!("Service unavailable ({}): {e}", self.pipe_name))?;
+                let retry_res =
+                    tokio::time::timeout(Duration::from_secs(15), client.request(request))
+                        .await
+                        .map_err(|_| "IPC request timed out after reconnect".to_string())?
+                        .map_err(|e| format!("IPC request failed after reconnect: {e}"))?;
                 *guard = Some(client);
                 retry_res
             }
@@ -112,7 +147,13 @@ impl AppState {
                 }
                 return Err(format!("{code}: {message}"));
             }
-            _ => {}
+            _ => {
+                // Server revokes prior admin_tokens after credential-mutating RPCs (SEC-05);
+                // immediately clear local cached token so the UI never sends a stale token.
+                if mutates_credentials {
+                    *self.admin_token.write().await = None;
+                }
+            }
         }
 
         Ok(response)
@@ -240,6 +281,19 @@ pub fn spawn_event_subscriber(app: AppHandle) {
                 let state = app.state::<Arc<AppState>>();
                 *state.session_nonce.write().await = None;
                 *state.admin_token.write().await = None;
+                *state.rpc_client.lock().await = None;
+                // Clear dead challenge prompts & hide lock-overlay on service disconnect/restart
+                // so the overlay is never stranded always-on-top over a dead challenge!
+                let had_prompts = {
+                    let mut q = state.pending_lock_prompts.write().await;
+                    let non_empty = !q.is_empty();
+                    q.clear();
+                    non_empty
+                };
+                if had_prompts {
+                    let _ = app.emit("winlock://lock-queue-changed", 0usize);
+                    overlay::hide_lock_overlay(&app);
+                }
                 state.service_connected.store(false, Ordering::SeqCst);
             }
             let _ = app.emit("winlock://service-connection", false);
@@ -252,7 +306,12 @@ async fn handle_ipc_event(app: &AppHandle, state: &Arc<AppState>, event: IpcEven
     match event {
         IpcEvent::LockPrompt(payload) => {
             let (is_front, queue_len) = state.push_lock_prompt(payload.clone()).await;
-            overlay::show_lock_overlay(app);
+            let overlay_visible = app
+                .get_webview_window(overlay::LOCK_OVERLAY_LABEL)
+                .is_some_and(|w| w.is_visible().unwrap_or(false));
+            if is_front || !overlay_visible {
+                overlay::show_lock_overlay(app);
+            }
             if is_front {
                 let _ = app.emit("winlock://lock-prompt", &payload);
             }
@@ -284,11 +343,16 @@ async fn handle_ipc_event(app: &AppHandle, state: &Arc<AppState>, event: IpcEven
         }
         IpcEvent::StatusChanged(status) => {
             let _ = app.emit("winlock://status-changed", &status);
-            if let Ok(IpcResponse::Profiles(profiles)) =
-                state.send_request(IpcRequest::ListProfiles).await
-            {
-                tray::refresh_tray_profiles(app, &profiles);
-            }
+            // Never await RPC inline on the event subscriber loop (prevents head-of-line blocking).
+            let app_clone = app.clone();
+            let state_clone = Arc::clone(state);
+            tauri::async_runtime::spawn(async move {
+                if let Ok(IpcResponse::Profiles(profiles)) =
+                    state_clone.send_request(IpcRequest::ListProfiles).await
+                {
+                    tray::refresh_tray_profiles(&app_clone, &profiles);
+                }
+            });
         }
         IpcEvent::AuditRecorded(entry) => {
             let _ = app.emit("winlock://audit-recorded", &entry);

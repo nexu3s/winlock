@@ -41,6 +41,7 @@ export const AuditLogs: React.FC = () => {
   const [search, setSearch] = useState("");
   const [chainStatus, setChainStatus] = useState<AuditChainStatus | null>(null);
   const [verifying, setVerifying] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -89,15 +90,21 @@ export const AuditLogs: React.FC = () => {
   };
 
   const handleExportCsv = async () => {
+    if (exporting) return;
     setError(null);
     setExportNotice(null);
+    setExporting(true);
     try {
       const outPath = await saveDialog({
         defaultPath: "winlock-audit-logs.csv",
         filters: [{ name: "CSV Spreadsheet", extensions: ["csv"] }],
       });
       if (!outPath) return;
-      const count = await tauriApi.exportAuditLogsCsv(outPath);
+      const count = await tauriApi.exportAuditLogsCsv(
+        outPath,
+        eventKind === "" ? null : eventKind,
+        search.trim() === "" ? null : search.trim()
+      );
       setExportNotice(
         isFa
           ? `${count} رویداد امنیتی با موفقیت در فایل CSV ذخیره شد.`
@@ -105,6 +112,8 @@ export const AuditLogs: React.FC = () => {
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -115,6 +124,7 @@ export const AuditLogs: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             type="button"
+            disabled={exporting}
             onClick={() => void handleExportCsv()}
             className="wl-transition wl-btn-secondary px-3.5 py-1.5 cursor-pointer"
           >

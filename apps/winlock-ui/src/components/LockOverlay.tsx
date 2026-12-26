@@ -48,6 +48,8 @@ export const LockOverlay: React.FC = () => {
   const [prompt, setPrompt] = useState<LockPromptPayload | null>(null);
   const [queueCount, setQueueCount] = useState(0);
   const [localHelloAvailable, setLocalHelloAvailable] = useState(false);
+  const localHelloRef = useRef(false);
+  const currentChallengeIdRef = useRef<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<OverlayTab>("password");
   const [moreOptionsOpen, setMoreOptionsOpen] = useState(false);
@@ -87,7 +89,8 @@ export const LockOverlay: React.FC = () => {
   );
 
   const applyPrompt = useCallback(
-    (next: LockPromptPayload | null, helloReady = localHelloAvailable) => {
+    (next: LockPromptPayload | null, helloReady = localHelloRef.current) => {
+      currentChallengeIdRef.current = next?.challenge_id ?? null;
       setPrompt(next);
       setPassword("");
       setPin("");
@@ -110,7 +113,7 @@ export const LockOverlay: React.FC = () => {
         setActiveTab(pickDefaultMethod(next, helloReady));
       }
     },
-    [localHelloAvailable, pickDefaultMethod]
+    [pickDefaultMethod]
   );
 
   useEffect(() => {
@@ -124,13 +127,13 @@ export const LockOverlay: React.FC = () => {
           if (!active) return;
           setQueueCount(list.length);
           const front = list[0] ?? null;
-          setPrompt((cur) => {
-            if (!front) return null;
-            if (!cur || cur.challenge_id !== front.challenge_id) {
-              return front;
+          if (!front) {
+            if (currentChallengeIdRef.current !== null) {
+              applyPrompt(null);
             }
-            return cur;
-          });
+          } else if (currentChallengeIdRef.current !== front.challenge_id) {
+            applyPrompt(front);
+          }
         })
         .catch(() => {});
     };
@@ -144,6 +147,7 @@ export const LockOverlay: React.FC = () => {
         tauriApi.getPendingLockPrompts().catch(() => []),
       ]).then(([helloOk, list]) => {
         if (!active) return;
+        localHelloRef.current = helloOk;
         setLocalHelloAvailable(helloOk);
         setQueueCount(list.length);
         if (list[0]) applyPrompt(list[0], helloOk);
@@ -151,16 +155,15 @@ export const LockOverlay: React.FC = () => {
     }
 
     const unlistenPrompt = tauriEvents.onLockPrompt((payload) => {
-      applyPrompt(payload);
+      if (currentChallengeIdRef.current !== payload.challenge_id) {
+        applyPrompt(payload);
+      }
       refreshQueue();
     });
     const unlistenDismissed = tauriEvents.onLockDismissed((payload) => {
-      setPrompt((cur) => {
-        if (cur && cur.challenge_id === payload.challenge_id) {
-          return null;
-        }
-        return cur;
-      });
+      if (currentChallengeIdRef.current === payload.challenge_id) {
+        applyPrompt(null);
+      }
       refreshQueue();
     });
     const unlistenQueue = tauriEvents.onLockQueueChanged((count) => {

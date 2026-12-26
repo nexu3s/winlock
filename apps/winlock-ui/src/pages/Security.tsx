@@ -181,6 +181,9 @@ export const Security: React.FC = () => {
   const handleEnableHello = () => {
     void runProtected(async (proof) => {
       const res = await tauriApi.triggerWindowsHello(t.security.helloSection);
+      if (res.status === "canceled") {
+        return;
+      }
       if (res.status !== "verified") {
         throw new Error(res.detail ?? t.overlay.invalidCredentials);
       }

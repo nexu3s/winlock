@@ -37,6 +37,9 @@ export const AuthPromptModal: React.FC<AuthPromptModalProps> = ({
   const [pin, setPin] = useState("");
   const [pinAttemptSeed, setPinAttemptSeed] = useState(0);
   const [patternNodes, setPatternNodes] = useState<number[]>([]);
+  const [totpStep, setTotpStep] = useState(false);
+  const [pendingPrimaryCred, setPendingPrimaryCred] =
+    useState<CredentialInput | null>(null);
   const [totpCode, setTotpCode] = useState("");
   const [localHelloAvailable, setLocalHelloAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -49,6 +52,8 @@ export const AuthPromptModal: React.FC<AuthPromptModalProps> = ({
       setPin("");
       setPinAttemptSeed(0);
       setPatternNodes([]);
+      setTotpStep(false);
+      setPendingPrimaryCred(null);
       setTotpCode("");
       setError(null);
       setBusy(false);
@@ -61,6 +66,18 @@ export const AuthPromptModal: React.FC<AuthPromptModalProps> = ({
       }
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onCancel]);
 
   if (!open) return null;
 
@@ -81,11 +98,19 @@ export const AuthPromptModal: React.FC<AuthPromptModalProps> = ({
     availableMethods.push({ id: "windows_hello", label: t.overlay.methodHello });
   }
 
-  const verifyCredential = async (credential: CredentialInput) => {
+  const verifyCredential = async (
+    credential: CredentialInput,
+    explicitTotp?: string | null
+  ) => {
     setBusy(true);
     setError(null);
     try {
-      const code = securityConfig?.totp_enabled ? totpCode.trim() || null : null;
+      const code =
+        explicitTotp !== undefined
+          ? explicitTotp
+          : securityConfig?.totp_enabled
+            ? totpCode.trim() || null
+            : null;
       const res = await tauriApi.verifyAuth(credential, code);
       if (res.verified) {
         const proof: AuthProof = res.admin_token
@@ -108,7 +133,15 @@ export const AuthPromptModal: React.FC<AuthPromptModalProps> = ({
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.toLowerCase().includes("totp_required")) {
+        setPendingPrimaryCred(credential);
+        setTotpStep(true);
+        setTotpCode("");
+        setError(null);
+      } else {
+        setError(msg);
+      }
     } finally {
       setBusy(false);
     }
@@ -169,44 +202,14 @@ export const AuthPromptModal: React.FC<AuthPromptModalProps> = ({
           </button>
         </div>
 
-        {availableMethods.length > 1 && (
-          <div
-            className="grid gap-1 p-1 rounded-lg border"
-            style={{
-              gridTemplateColumns: `repeat(${availableMethods.length}, minmax(0, 1fr))`,
-              backgroundColor: "var(--bg-input)",
-              borderColor: "var(--border-subtle)",
+        {totpStep && pendingPrimaryCred ? (
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void verifyCredential(pendingPrimaryCred, totpCode.trim());
             }}
-            role="tablist"
           >
-            {availableMethods.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                role="tab"
-                aria-selected={method === m.id}
-                onClick={() => {
-                  setMethod(m.id);
-                  setError(null);
-                }}
-                className="wl-transition py-1.5 rounded-md wl-sm font-medium cursor-pointer"
-                style={{
-                  backgroundColor:
-                    method === m.id ? "var(--bg-surface)" : "transparent",
-                  color:
-                    method === m.id
-                      ? "var(--text-primary)"
-                      : "var(--text-muted)",
-                }}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {securityConfig?.totp_enabled && (
-          <div className="flex flex-col gap-1.5">
             <label
               className="wl-sm font-medium"
               style={{ color: "var(--text-primary)" }}
@@ -215,95 +218,182 @@ export const AuthPromptModal: React.FC<AuthPromptModalProps> = ({
             </label>
             <input
               type="text"
+              autoFocus
               inputMode="numeric"
               maxLength={6}
               value={totpCode}
               onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ""))}
               placeholder={t.overlay.totpPlaceholder}
-              className="wl-input px-3.5 py-2 rounded-lg tabular-nums"
+              className="wl-input px-3.5 py-2.5 rounded-lg tabular-nums text-center tracking-widest"
               dir="ltr"
-            />
-          </div>
-        )}
-
-        {method === "password" && (
-          <form
-            className="flex flex-col gap-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void verifyCredential({ method: "password", value: password });
-            }}
-          >
-            <input
-              type="password"
-              autoFocus
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={t.overlay.passwordPlaceholder}
-              className="wl-input px-3.5 py-2.5 rounded-lg"
             />
             <div className="flex justify-end gap-2.5">
               <button
                 type="button"
-                onClick={onCancel}
+                onClick={() => {
+                  setTotpStep(false);
+                  setPendingPrimaryCred(null);
+                  setTotpCode("");
+                  setError(null);
+                }}
                 className="wl-transition wl-btn-secondary px-4 py-2 rounded-lg cursor-pointer"
               >
                 {t.common.cancel}
               </button>
               <button
                 type="submit"
-                disabled={busy || password.length < 1}
+                disabled={busy || totpCode.trim().length < 6}
                 className="wl-transition wl-btn-primary px-4 py-2 rounded-lg cursor-pointer"
               >
                 {t.common.confirm}
               </button>
             </div>
           </form>
-        )}
+        ) : (
+          <>
+            {availableMethods.length > 1 && (
+              <div
+                className="grid gap-1 p-1 rounded-lg border"
+                style={{
+                  gridTemplateColumns: `repeat(${availableMethods.length}, minmax(0, 1fr))`,
+                  backgroundColor: "var(--bg-input)",
+                  borderColor: "var(--border-subtle)",
+                }}
+                role="tablist"
+              >
+                {availableMethods.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={method === m.id}
+                    onClick={() => {
+                      setMethod(m.id);
+                      setError(null);
+                    }}
+                    className="wl-transition py-1.5 rounded-md wl-sm font-medium cursor-pointer"
+                    style={{
+                      backgroundColor:
+                        method === m.id ? "var(--bg-surface)" : "transparent",
+                      color:
+                        method === m.id
+                          ? "var(--text-primary)"
+                          : "var(--text-muted)",
+                    }}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            )}
 
-        {method === "pin" && (
-          <PinPad
-            value={pin}
-            onChange={setPin}
-            disabled={busy}
-            scramble={securityConfig?.pin_scramble ?? false}
-            scrambleSeed={pinAttemptSeed}
-            submitLabel={t.common.confirm}
-            onSubmit={() => void verifyCredential({ method: "pin", value: pin })}
-          />
-        )}
+            {method === "password" && (
+              <form
+                className="flex flex-col gap-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void verifyCredential({ method: "password", value: password });
+                }}
+              >
+                <input
+                  type="password"
+                  autoFocus
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={t.overlay.passwordPlaceholder}
+                  className="wl-input px-3.5 py-2.5 rounded-lg"
+                />
+                <div className="flex justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={onCancel}
+                    className="wl-transition wl-btn-secondary px-4 py-2 rounded-lg cursor-pointer"
+                  >
+                    {t.common.cancel}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busy || password.length < 1}
+                    className="wl-transition wl-btn-primary px-4 py-2 rounded-lg cursor-pointer"
+                  >
+                    {t.common.confirm}
+                  </button>
+                </div>
+              </form>
+            )}
 
-        {method === "pattern" && (
-          <div className="flex flex-col items-center gap-3">
-            <PatternPad
-              grid={securityConfig?.pattern_grid ?? "grid3x3"}
-              nodes={patternNodes}
-              onChange={setPatternNodes}
-              stealth={securityConfig?.pattern_stealth ?? false}
-              disabled={busy}
-              onComplete={(nodes) =>
-                void verifyCredential({
-                  method: "pattern",
-                  grid: securityConfig?.pattern_grid ?? "grid3x3",
-                  nodes,
-                })
-              }
-            />
-          </div>
-        )}
+            {method === "pin" && (
+              <div className="flex flex-col gap-3">
+                <PinPad
+                  value={pin}
+                  onChange={setPin}
+                  disabled={busy}
+                  scramble={securityConfig?.pin_scramble ?? false}
+                  scrambleSeed={pinAttemptSeed}
+                  submitLabel={t.common.confirm}
+                  onSubmit={() => void verifyCredential({ method: "pin", value: pin })}
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={onCancel}
+                    className="wl-transition wl-btn-secondary px-4 py-1.5 rounded-lg cursor-pointer"
+                  >
+                    {t.common.cancel}
+                  </button>
+                </div>
+              </div>
+            )}
 
-        {method === "windows_hello" && (
-          <div className="flex flex-col items-center gap-3 py-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleWindowsHello()}
-              className="wl-transition wl-btn-primary w-full py-2.5 rounded-lg flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Fingerprint className="w-5 h-5" />
-              <span>{t.overlay.helloButton}</span>
-            </button>
-          </div>
+            {method === "pattern" && (
+              <div className="flex flex-col items-center gap-3">
+                <PatternPad
+                  grid={securityConfig?.pattern_grid ?? "grid3x3"}
+                  nodes={patternNodes}
+                  onChange={setPatternNodes}
+                  stealth={securityConfig?.pattern_stealth ?? false}
+                  disabled={busy}
+                  onComplete={(nodes) =>
+                    void verifyCredential({
+                      method: "pattern",
+                      grid: securityConfig?.pattern_grid ?? "grid3x3",
+                      nodes,
+                    })
+                  }
+                />
+                <div className="w-full flex justify-end">
+                  <button
+                    type="button"
+                    onClick={onCancel}
+                    className="wl-transition wl-btn-secondary px-4 py-1.5 rounded-lg cursor-pointer"
+                  >
+                    {t.common.cancel}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {method === "windows_hello" && (
+              <div className="flex flex-col items-center gap-3 py-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleWindowsHello()}
+                  className="wl-transition wl-btn-primary w-full py-2.5 rounded-lg flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Fingerprint className="w-5 h-5" />
+                  <span>{t.overlay.helloButton}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onCancel}
+                  className="wl-transition wl-btn-secondary px-4 py-1.5 rounded-lg cursor-pointer self-end"
+                >
+                  {t.common.cancel}
+                </button>
+              </div>
+            )}
+          </>
         )}
 
         {error && (

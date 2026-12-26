@@ -115,6 +115,10 @@ pub struct PendingChallenge {
     pub created_at: DateTime<Utc>,
     pub timeout_secs: u64,
     pub prompt_sent: bool,
+    /// When `true`, this challenge came from re-locking an already-running app (auto-relock,
+    /// Stream Guard, or Lock All Now): timeout/cancel/orphan parks the app safely instead of
+    /// calling `TerminateProcess`, preventing unsaved work loss.
+    pub is_already_running: bool,
 }
 
 /// Active `SubscribeEvents` client stream registered with the service.
@@ -143,6 +147,9 @@ pub struct RuntimeState {
     /// Already-running (e.g. open or System Tray) PIDs & hidden HWNDs suspended immediately
     /// when a lock rule is added/enabled, restored cleanly on unlock, disable, remove, or pause.
     pub parked_locked_apps: HashMap<String, (Vec<u32>, Vec<isize>)>,
+    /// Single source of truth of PIDs currently suspended via `NtSuspendProcess`, guaranteeing
+    /// WinLock NEVER double-suspends a process (which would leave suspend_count >= 1 after resume).
+    pub suspended_pids: HashSet<u32>,
     pub protection_paused: bool,
     pub paused_until: Option<DateTime<Utc>>,
     pub monitor_backend: String,
@@ -191,6 +198,7 @@ impl RuntimeState {
             pid_to_app: HashMap::new(),
             app_to_pids: HashMap::new(),
             parked_locked_apps: HashMap::new(),
+            suspended_pids: HashSet::new(),
             protection_paused: false,
             paused_until: None,
             monitor_backend: monitor_backend.into(),
@@ -668,11 +676,20 @@ fn is_under_windows_root(normalized_lower_path: &str) -> bool {
         .unwrap_or_else(|| r"C:\Windows".to_string());
     let norm_root = normalize_windows_path(&sys_root);
     let prefix = format!(r"{norm_root}\");
-    normalized_lower_path.starts_with(&prefix)
+    if normalized_lower_path.starts_with(&prefix)
         || normalized_lower_path.starts_with(r"\systemroot\")
-        || normalized_lower_path.contains(r"\windows\system32\")
-        || normalized_lower_path.contains(r"\windows\syswow64\")
-        || normalized_lower_path.ends_with(r"\windows\explorer.exe")
+    {
+        return true;
+    }
+    // Accept genuine NT kernel device volume paths ONLY (`\device\harddiskvolume<digits>\windows\...`),
+    // never arbitrary user folders like `C:\Users\Public\windows\system32\svchost.exe`.
+    if let Some(rest) = normalized_lower_path.strip_prefix(r"\device\harddiskvolume") {
+        let digits_len = rest.bytes().take_while(u8::is_ascii_digit).count();
+        if digits_len > 0 && rest[digits_len..].starts_with(r"\windows\") {
+            return true;
+        }
+    }
+    false
 }
 
 fn normalize_windows_path(raw: &str) -> String {
@@ -860,6 +877,7 @@ mod tests {
             created_at: Utc::now(),
             timeout_secs: 120,
             prompt_sent: false,
+            is_already_running: false,
         };
         let prompt = state
             .build_lock_prompt_payload(&challenge)
@@ -885,6 +903,23 @@ mod tests {
             501,
             "explorer.exe",
             Some(r"C:\Windows\explorer.exe"),
+            Some(&svc_dir),
+            false,
+            cur
+        ));
+        // Spoofed subdirectories mimicking `\windows\system32\` or `\windows\explorer.exe` MUST NOT be excluded!
+        assert!(!is_excluded_process_with_path(
+            502,
+            "svchost.exe",
+            Some(r"C:\Users\Public\windows\system32\svchost.exe"),
+            Some(&svc_dir),
+            false,
+            cur
+        ));
+        assert!(!is_excluded_process_with_path(
+            503,
+            "explorer.exe",
+            Some(r"C:\Temp\windows\explorer.exe"),
             Some(&svc_dir),
             false,
             cur

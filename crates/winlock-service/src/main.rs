@@ -191,19 +191,6 @@ pub fn open_and_unlock_vault(
         .unlock_with_master_key(master_key, expected_scope)
         .map_err(|e| format!("vault unlock_with_master_key failed: {e}"))?;
 
-    // If TOTP 2FA was already enrolled prior to v1.1 auto-enforcement, ensure global policy
-    // enforces TOTP on app unlock immediately so Authenticator works out of the box.
-    if let Ok(sec_cfg) = vault.get_security_config() {
-        if sec_cfg.totp_enabled {
-            if let Ok(mut settings) = vault.get_settings() {
-                if !settings.global_policy.require_totp_2fa {
-                    settings.global_policy.require_totp_2fa = true;
-                    let _ = vault.update_settings(&settings);
-                }
-            }
-        }
-    }
-
     info!(
         vault = %vault_path.display(),
         scope = expected_scope.as_str(),
@@ -279,6 +266,19 @@ fn run_runtime(
             monitor_backend.clone(),
             hello_available,
         );
+
+        // Restore persisted Repair Mode lockdown across Windows reboots / service restarts.
+        if state.vault.is_unlocked() {
+            if let Ok(settings) = state.vault.get_settings() {
+                if settings.repair_mode_active {
+                    state.repair_mode_active = true;
+                    state.repair_mode_config = settings.repair_mode_defaults;
+                    state.repair_mode_started_at = settings
+                        .repair_mode_started_at
+                        .or_else(|| Some(chrono::Utc::now()));
+                }
+            }
+        }
 
         if state.vault.is_unlocked() {
             let _ = state.record_and_broadcast_audit(

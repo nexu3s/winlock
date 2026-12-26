@@ -23,7 +23,7 @@ use winlock_ipc::{
 use winlock_windows::{
     exe_name_from_path, get_process_session_id, get_user_idle_duration_secs,
     hide_process_windows_cross_session, inspect_pe_identity, inspect_pe_version_only,
-    is_process_minimized_cross_session, list_running_processes,
+    is_process_minimized_cross_session, list_running_processes_fast,
     list_visible_window_pids_cross_session, protect_bytes, restore_process_windows_cross_session,
     restore_windows_toasts, resume_process, set_windows_toasts_suppressed, suspend_process,
     terminate_process, ProcessEvent, RunningProcess, WinResult,
@@ -90,7 +90,7 @@ impl ProcessControl for RealProcessControl {
     }
 
     fn list_running_processes(&self) -> WinResult<Vec<RunningProcess>> {
-        list_running_processes()
+        list_running_processes_fast()
     }
 
     fn user_idle_secs(&self) -> u64 {
@@ -398,11 +398,25 @@ impl ServiceEngine {
             }
         };
 
-        let pe_id = if repair_active_and_name_allowed || needs_pe_anti_rename_check {
+        let pe_id = if repair_active_and_name_allowed {
             image_path
                 .as_deref()
-                .map(inspect_pe_identity)
+                .map(inspect_pe_version_only)
                 .unwrap_or_default()
+        } else if needs_pe_anti_rename_check {
+            if let Some(ref p) = image_path {
+                let lower_p = p.to_ascii_lowercase();
+                if lower_p.starts_with(r"c:\windows\") {
+                    inspect_pe_version_only(p)
+                } else {
+                    let path_owned = p.clone();
+                    tokio::task::spawn_blocking(move || inspect_pe_identity(&path_owned))
+                        .await
+                        .unwrap_or_default()
+                }
+            } else {
+                Default::default()
+            }
         } else {
             Default::default()
         };
@@ -497,8 +511,6 @@ impl ServiceEngine {
                     return;
                 };
 
-                st.track_app_pid(&app.id, pid);
-
                 let now = Utc::now();
                 let expired = st.sessions.prune_expired(now);
                 if !expired.is_empty() {
@@ -506,6 +518,12 @@ impl ServiceEngine {
                 }
 
                 if st.sessions.is_unlocked(&app.id, now) {
+                    st.track_app_pid(&app.id, pid);
+                    return;
+                }
+
+                // Atomic guard: never double-suspend a PID already suspended (prevents suspend_count >= 2).
+                if st.suspended_pids.contains(&pid) {
                     return;
                 }
 
@@ -538,6 +556,8 @@ impl ServiceEngine {
                     }
                     return;
                 }
+                st.suspended_pids.insert(pid);
+                st.track_app_pid(&app.id, pid);
                 let hwnds = self.proc_ctrl.hide_windows(pid);
 
                 if let Some(existing_cid) = st.app_to_challenge.get(&app.id).cloned() {
@@ -570,6 +590,7 @@ impl ServiceEngine {
                         created_at: now,
                         timeout_secs,
                         prompt_sent: has_subscribers,
+                        is_already_running: false,
                     };
 
                     let prompt_payload = st.build_lock_prompt_payload(&challenge);
@@ -635,13 +656,23 @@ impl ServiceEngine {
                     }
                     let extra_hwnds = engine.proc_ctrl.hide_windows(target_pid);
                     if !extra_hwnds.is_empty() {
-                        let mut st = engine.state.lock().await;
-                        if let Some(ch) = st.pending_challenges.get_mut(&cid) {
-                            for h in extra_hwnds {
-                                if !ch.hidden_hwnds.contains(&h) {
-                                    ch.hidden_hwnds.push(h);
+                        let restore_if_unlocked = {
+                            let mut st = engine.state.lock().await;
+                            if let Some(ch) = st.pending_challenges.get_mut(&cid) {
+                                for h in extra_hwnds {
+                                    if !ch.hidden_hwnds.contains(&h) {
+                                        ch.hidden_hwnds.push(h);
+                                    }
                                 }
+                                None
+                            } else if st.suspended_pids.contains(&target_pid) {
+                                None
+                            } else {
+                                Some(extra_hwnds)
                             }
+                        };
+                        if let Some(hwnds_to_restore) = restore_if_unlocked {
+                            engine.proc_ctrl.restore_windows(&hwnds_to_restore);
                         }
                     }
                 }
@@ -711,6 +742,27 @@ impl ServiceEngine {
                 return;
             };
             st.app_to_challenge.remove(&ch.app_id);
+            if ch.is_already_running {
+                let entry = st
+                    .parked_locked_apps
+                    .entry(ch.app_id.clone())
+                    .or_insert_with(|| (Vec::new(), Vec::new()));
+                for &pid in &ch.pids {
+                    if !entry.0.contains(&pid) {
+                        entry.0.push(pid);
+                    }
+                }
+                for &h in &ch.hidden_hwnds {
+                    if !entry.1.contains(&h) {
+                        entry.1.push(h);
+                    }
+                }
+                st.broadcast_status_changed();
+                return;
+            }
+            for &pid in &ch.pids {
+                st.suspended_pids.remove(&pid);
+            }
             ch
         };
 
@@ -737,6 +789,11 @@ impl ServiceEngine {
     pub async fn handle_process_stopped(&self, pid: u32) {
         let mut st = self.state.lock().await;
         let mut status_changed = false;
+        st.suspended_pids.remove(&pid);
+        st.parked_locked_apps.retain(|_, (pids, _)| {
+            pids.retain(|&p| p != pid);
+            !pids.is_empty()
+        });
 
         let affected_cids: Vec<String> = st
             .pending_challenges
@@ -851,7 +908,32 @@ impl ServiceEngine {
             for cid in expired_cids {
                 if let Some(ch) = st.pending_challenges.remove(&cid) {
                     st.app_to_challenge.remove(&ch.app_id);
-                    timed_out_challenges.push(ch);
+                    if ch.is_already_running {
+                        let entry = st
+                            .parked_locked_apps
+                            .entry(ch.app_id.clone())
+                            .or_insert_with(|| (Vec::new(), Vec::new()));
+                        for &pid in &ch.pids {
+                            if !entry.0.contains(&pid) {
+                                entry.0.push(pid);
+                            }
+                        }
+                        for &h in &ch.hidden_hwnds {
+                            if !entry.1.contains(&h) {
+                                entry.1.push(h);
+                            }
+                        }
+                        st.broadcast_event(IpcEvent::LockDismissed {
+                            challenge_id: ch.challenge_id,
+                            reason: "parked_timeout".into(),
+                        });
+                        status_changed = true;
+                    } else {
+                        for &pid in &ch.pids {
+                            st.suspended_pids.remove(&pid);
+                        }
+                        timed_out_challenges.push(ch);
+                    }
                 }
             }
 
@@ -914,9 +996,28 @@ impl ServiceEngine {
         };
 
         let mut minimized_apps = Vec::new();
-        for (app_id, pids) in minimized_candidates {
-            if pids.iter().all(|&pid| self.proc_ctrl.is_minimized(pid)) {
-                minimized_apps.push(app_id);
+        if !minimized_candidates.is_empty() {
+            let visible_set: std::collections::HashSet<u32> = self
+                .proc_ctrl
+                .list_visible_window_pids()
+                .into_iter()
+                .collect();
+            for (app_id, pids) in minimized_candidates {
+                let window_pids: Vec<u32> = if visible_set.is_empty() {
+                    pids.clone()
+                } else {
+                    pids.iter()
+                        .copied()
+                        .filter(|p| visible_set.contains(p))
+                        .collect()
+                };
+                if !window_pids.is_empty()
+                    && window_pids
+                        .iter()
+                        .all(|&pid| self.proc_ctrl.is_minimized(pid))
+                {
+                    minimized_apps.push(app_id);
+                }
             }
         }
 
@@ -1045,6 +1146,13 @@ impl ServiceEngine {
                 if any_tagged && !app.stream_sensitive {
                     continue;
                 }
+                if st
+                    .stream_guard_detected_triggers
+                    .iter()
+                    .any(|tr| tr.eq_ignore_ascii_case(&app.exe_name))
+                {
+                    continue;
+                }
                 ids.push(app.id.clone());
                 for proc in &running {
                     if PolicyEvaluator::matches_process(
@@ -1057,7 +1165,10 @@ impl ServiceEngine {
                     }
                 }
             }
-            st.sessions.apply_trigger(RelockTrigger::LockAllNow);
+            for app_id in &ids {
+                st.sessions
+                    .apply_trigger(RelockTrigger::AppClosed(app_id.clone()));
+            }
             ids
         };
 
@@ -1199,6 +1310,8 @@ impl ServiceEngine {
 
             if let Ok(mut settings) = st.vault.get_settings() {
                 settings.repair_mode_defaults = config.clone();
+                settings.repair_mode_active = true;
+                settings.repair_mode_started_at = st.repair_mode_started_at;
                 let _ = st.vault.update_settings(&settings);
             }
 
@@ -1219,9 +1332,8 @@ impl ServiceEngine {
             status
         };
 
-        let _ = self.handle_lock_all_now().await;
         // Close all already-open disallowed user apps, locked tray apps, and open admin tools
-        // so nothing unauthorized stays usable after Repair Mode activates.
+        // without flashing phantom LockPrompts for apps about to be closed.
         #[cfg(test)]
         let skip_close_open = self
             .state
@@ -1401,6 +1513,11 @@ impl ServiceEngine {
             });
             st.repair_mode_active = false;
             st.repair_mode_started_at = None;
+            if let Ok(mut settings) = st.vault.get_settings() {
+                settings.repair_mode_active = false;
+                settings.repair_mode_started_at = None;
+                let _ = st.vault.update_settings(&settings);
+            }
             let _ = st.record_and_broadcast_audit(
                 AuditEventKind::PolicyUpdated,
                 "repair_mode",
@@ -1523,7 +1640,13 @@ impl ServiceEngine {
         let mut newly_suspended = Vec::new();
         let mut newly_hidden = Vec::new();
         for pid in matched_pids {
-            // Hide windows BEFORE suspending so Win32 removes them cleanly without touching a frozen thread.
+            let already_suspended = {
+                let st = self.state.lock().await;
+                st.suspended_pids.contains(&pid)
+            };
+            if already_suspended {
+                continue;
+            }
             let hidden = self.proc_ctrl.hide_windows(pid);
             if self.proc_ctrl.suspend(pid).is_ok() {
                 newly_suspended.push(pid);
@@ -1543,6 +1666,7 @@ impl ServiceEngine {
 
         let mut st = self.state.lock().await;
         for &pid in &newly_suspended {
+            st.suspended_pids.insert(pid);
             st.track_app_pid(&app.id, pid);
         }
         let entry = st
@@ -1572,11 +1696,31 @@ impl ServiceEngine {
         st.broadcast_status_changed();
     }
 
-    /// Resume & restore any parked PIDs/windows for `app_id` (on disable or rule removal).
+    /// Resume & restore any parked PIDs/windows and active challenges for `app_id` (on disable/removal).
     async fn unpark_app_instances(self: &Arc<Self>, app_id: &str) {
-        let parked = {
+        let (parked, pending_ch) = {
             let mut st = self.state.lock().await;
-            st.parked_locked_apps.remove(app_id)
+            let parked = st.parked_locked_apps.remove(app_id);
+            let pending_ch = st
+                .app_to_challenge
+                .remove(app_id)
+                .and_then(|cid| st.pending_challenges.remove(&cid));
+            if let Some((ref pids, _)) = parked {
+                for &pid in pids {
+                    st.suspended_pids.remove(&pid);
+                }
+            }
+            if let Some(ref ch) = pending_ch {
+                for &pid in &ch.pids {
+                    st.suspended_pids.remove(&pid);
+                }
+                st.broadcast_event(IpcEvent::LockDismissed {
+                    challenge_id: ch.challenge_id.clone(),
+                    reason: "rule_disabled".into(),
+                });
+                st.broadcast_status_changed();
+            }
+            (parked, pending_ch)
         };
         if let Some((pids, hwnds)) = parked {
             for pid in pids {
@@ -1584,13 +1728,37 @@ impl ServiceEngine {
             }
             self.proc_ctrl.restore_windows(&hwnds);
         }
+        if let Some(ch) = pending_ch {
+            for pid in ch.pids {
+                let _ = self.proc_ctrl.resume(pid);
+            }
+            self.proc_ctrl.restore_windows(&ch.hidden_hwnds);
+        }
     }
 
-    /// Resume & restore all parked PIDs/windows (when protection is paused).
+    /// Resume & restore all parked PIDs/windows and dismiss active challenges (when protection is paused).
     async fn unpark_all_instances(self: &Arc<Self>) {
-        let all_parked: Vec<(Vec<u32>, Vec<isize>)> = {
+        let (all_parked, all_pending, prev_toast) = {
             let mut st = self.state.lock().await;
-            st.parked_locked_apps.drain().map(|(_, v)| v).collect()
+            let parked: Vec<(Vec<u32>, Vec<isize>)> =
+                st.parked_locked_apps.drain().map(|(_, v)| v).collect();
+            st.app_to_challenge.clear();
+            let pending: Vec<PendingChallenge> =
+                st.pending_challenges.drain().map(|(_, v)| v).collect();
+            for ch in &pending {
+                st.broadcast_event(IpcEvent::LockDismissed {
+                    challenge_id: ch.challenge_id.clone(),
+                    reason: "protection_paused".into(),
+                });
+            }
+            st.suspended_pids.clear();
+            let toast = if st.stream_guard_notifications_suppressed {
+                st.stream_guard_notifications_suppressed = false;
+                st.stream_guard_prev_toast_value.take()
+            } else {
+                None
+            };
+            (parked, pending, toast)
         };
         for (pids, hwnds) in all_parked {
             for pid in pids {
@@ -1598,26 +1766,60 @@ impl ServiceEngine {
             }
             self.proc_ctrl.restore_windows(&hwnds);
         }
-    }
-
-    /// Gracefully resume & restore all parked apps and pending lock challenges before service stop
-    /// so stopping or upgrading WinLockService never strands user processes in a suspended state.
-    pub async fn resume_all_on_shutdown(self: &Arc<Self>) {
-        self.unpark_all_instances().await;
-        let pending: Vec<(Vec<u32>, Vec<isize>)> = {
-            let mut st = self.state.lock().await;
-            st.app_to_challenge.clear();
-            st.pending_challenges
-                .drain()
-                .map(|(_, ch)| (ch.pids, ch.hidden_hwnds))
-                .collect()
-        };
-        for (pids, hwnds) in pending {
-            for pid in pids {
+        for ch in all_pending {
+            for pid in ch.pids {
                 let _ = self.proc_ctrl.resume(pid);
             }
-            self.proc_ctrl.restore_windows(&hwnds);
+            self.proc_ctrl.restore_windows(&ch.hidden_hwnds);
         }
+        if let Some(prev) = prev_toast {
+            restore_windows_toasts(prev);
+        }
+    }
+
+    /// Reconcile parked apps and pending challenges after profile switch, group edit, or backup import
+    /// so apps no longer active are immediately resumed and restored.
+    async fn reconcile_inactive_locked_apps(self: &Arc<Self>) {
+        let inactive_ids: Vec<String> = {
+            let st = self.state.lock().await;
+            let Ok(apps) = st.vault.list_locked_apps() else {
+                return;
+            };
+            let Ok(groups) = st.vault.list_groups() else {
+                return;
+            };
+            let Ok(active_profile) = st.vault.get_active_profile() else {
+                return;
+            };
+            let mut candidate_ids: Vec<String> = st.parked_locked_apps.keys().cloned().collect();
+            for id in st.app_to_challenge.keys() {
+                if !candidate_ids.contains(id) {
+                    candidate_ids.push(id.clone());
+                }
+            }
+            candidate_ids
+                .into_iter()
+                .filter(|app_id| {
+                    let Some(app) = apps.iter().find(|a| a.id == *app_id) else {
+                        return true;
+                    };
+                    let group = app
+                        .group_id
+                        .as_deref()
+                        .and_then(|gid| groups.iter().find(|g| g.id == gid));
+                    !PolicyEvaluator::is_app_active(app, group, active_profile.as_ref())
+                })
+                .collect()
+        };
+        for app_id in inactive_ids {
+            self.unpark_app_instances(&app_id).await;
+        }
+    }
+
+    /// Gracefully resume & restore all parked apps, pending challenges, and Windows Toast settings
+    /// before service stop so stopping or upgrading WinLockService never strands user processes.
+    pub async fn resume_all_on_shutdown(self: &Arc<Self>) {
+        self.unpark_all_instances().await;
     }
 
     /// Actively suspend, hide windows, and emit `LockPrompt` (with orphan-safety) for any
@@ -1676,11 +1878,14 @@ impl ServiceEngine {
                 let mut suspended_pids = Vec::new();
                 let mut hidden_hwnds = Vec::new();
                 for pid in tracked_pids {
-                    if is_excluded_process(pid, &app.exe_name, current_pid) {
+                    if is_excluded_process(pid, &app.exe_name, current_pid)
+                        || st.suspended_pids.contains(&pid)
+                    {
                         continue;
                     }
                     let hidden = self.proc_ctrl.hide_windows(pid);
                     if self.proc_ctrl.suspend(pid).is_ok() {
+                        st.suspended_pids.insert(pid);
                         suspended_pids.push(pid);
                         for h in hidden {
                             if !hidden_hwnds.contains(&h) {
@@ -1716,6 +1921,7 @@ impl ServiceEngine {
                     created_at: now,
                     timeout_secs: settings.prompt_timeout_secs.max(10),
                     prompt_sent: has_subscribers,
+                    is_already_running: true,
                 };
 
                 let prompt_payload = st.build_lock_prompt_payload(&challenge);
@@ -1964,22 +2170,34 @@ impl ServiceEngine {
                 }
             }
             IpcRequest::UpsertGroup { auth, group } => {
-                let mut st = self.state.lock().await;
-                if let Err(resp) = verify_auth_proof(&mut st, &auth, peer) {
-                    return resp;
-                }
-                match st.vault.upsert_group(&group) {
-                    Ok(()) => IpcResponse::Ok,
+                let res = {
+                    let mut st = self.state.lock().await;
+                    if let Err(resp) = verify_auth_proof(&mut st, &auth, peer) {
+                        return resp;
+                    }
+                    st.vault.upsert_group(&group)
+                };
+                match res {
+                    Ok(()) => {
+                        self.reconcile_inactive_locked_apps().await;
+                        IpcResponse::Ok
+                    }
                     Err(err) => core_err_to_ipc(err),
                 }
             }
             IpcRequest::RemoveGroup { auth, group_id } => {
-                let mut st = self.state.lock().await;
-                if let Err(resp) = verify_auth_proof(&mut st, &auth, peer) {
-                    return resp;
-                }
-                match st.vault.remove_group(&group_id) {
-                    Ok(_) => IpcResponse::Ok,
+                let res = {
+                    let mut st = self.state.lock().await;
+                    if let Err(resp) = verify_auth_proof(&mut st, &auth, peer) {
+                        return resp;
+                    }
+                    st.vault.remove_group(&group_id)
+                };
+                match res {
+                    Ok(_) => {
+                        self.reconcile_inactive_locked_apps().await;
+                        IpcResponse::Ok
+                    }
                     Err(err) => core_err_to_ipc(err),
                 }
             }
@@ -1994,39 +2212,60 @@ impl ServiceEngine {
                 }
             }
             IpcRequest::SetActiveProfile { auth, profile_id } => {
-                let mut st = self.state.lock().await;
-                if let Err(resp) = verify_auth_proof(&mut st, &auth, peer) {
-                    return resp;
-                }
-                match st.vault.set_active_profile(&profile_id) {
-                    Ok(()) => {
+                let res = {
+                    let mut st = self.state.lock().await;
+                    if let Err(resp) = verify_auth_proof(&mut st, &auth, peer) {
+                        return resp;
+                    }
+                    let r = st.vault.set_active_profile(&profile_id);
+                    if r.is_ok() {
                         st.broadcast_status_changed();
+                    }
+                    r
+                };
+                match res {
+                    Ok(()) => {
+                        self.reconcile_inactive_locked_apps().await;
                         IpcResponse::Ok
                     }
                     Err(err) => core_err_to_ipc(err),
                 }
             }
             IpcRequest::UpsertProfile { auth, profile } => {
-                let mut st = self.state.lock().await;
-                if let Err(resp) = verify_auth_proof(&mut st, &auth, peer) {
-                    return resp;
-                }
-                match st.vault.upsert_profile(&profile) {
-                    Ok(()) => {
+                let res = {
+                    let mut st = self.state.lock().await;
+                    if let Err(resp) = verify_auth_proof(&mut st, &auth, peer) {
+                        return resp;
+                    }
+                    let r = st.vault.upsert_profile(&profile);
+                    if r.is_ok() {
                         st.broadcast_status_changed();
+                    }
+                    r
+                };
+                match res {
+                    Ok(()) => {
+                        self.reconcile_inactive_locked_apps().await;
                         IpcResponse::Ok
                     }
                     Err(err) => core_err_to_ipc(err),
                 }
             }
             IpcRequest::RemoveProfile { auth, profile_id } => {
-                let mut st = self.state.lock().await;
-                if let Err(resp) = verify_auth_proof(&mut st, &auth, peer) {
-                    return resp;
-                }
-                match st.vault.remove_profile(&profile_id) {
-                    Ok(_) => {
+                let res = {
+                    let mut st = self.state.lock().await;
+                    if let Err(resp) = verify_auth_proof(&mut st, &auth, peer) {
+                        return resp;
+                    }
+                    let r = st.vault.remove_profile(&profile_id);
+                    if r.is_ok() {
                         st.broadcast_status_changed();
+                    }
+                    r
+                };
+                match res {
+                    Ok(_) => {
+                        self.reconcile_inactive_locked_apps().await;
                         IpcResponse::Ok
                     }
                     Err(err) => core_err_to_ipc(err),
@@ -2157,14 +2396,29 @@ impl ServiceEngine {
                 }
             }
             IpcRequest::UpdateSettings { auth, settings } => {
-                let mut st = self.state.lock().await;
-                if let Err(resp) = verify_auth_proof(&mut st, &auth, peer) {
-                    return resp;
+                let prev_toast_to_restore = {
+                    let mut st = self.state.lock().await;
+                    if let Err(resp) = verify_auth_proof(&mut st, &auth, peer) {
+                        return resp;
+                    }
+                    match st.vault.update_settings(&settings) {
+                        Ok(()) => {
+                            if !settings.stream_guard.suppress_notifications
+                                && st.stream_guard_notifications_suppressed
+                            {
+                                st.stream_guard_notifications_suppressed = false;
+                                st.stream_guard_prev_toast_value.take()
+                            } else {
+                                None
+                            }
+                        }
+                        Err(err) => return core_err_to_ipc(err),
+                    }
+                };
+                if let Some(prev) = prev_toast_to_restore {
+                    restore_windows_toasts(prev);
                 }
-                match st.vault.update_settings(&settings) {
-                    Ok(()) => IpcResponse::Ok,
-                    Err(err) => core_err_to_ipc(err),
-                }
+                IpcResponse::Ok
             }
             IpcRequest::LockAllNow => self.handle_lock_all_now().await,
             IpcRequest::PauseProtection {
@@ -2592,7 +2846,10 @@ impl ServiceEngine {
                         });
                     }
 
-                    let supplied_totp = totp_code.as_deref().map(str::trim);
+                    let supplied_totp = totp_code
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty());
                     if let Some(code) = supplied_totp {
                         if challenge_snapshot.policy.terminate_on_wrong_attempt {
                             match st
@@ -2762,6 +3019,7 @@ impl ServiceEngine {
                         now,
                     );
                     for &pid in &removed.pids {
+                        st.suspended_pids.remove(&pid);
                         st.track_app_pid(&removed.app_id, pid);
                     }
                     let _ = st.record_and_broadcast_audit(
@@ -2804,12 +3062,17 @@ impl ServiceEngine {
                         st.broadcast_status_changed();
                     }
 
-                    if challenge_snapshot.policy.terminate_on_wrong_attempt {
+                    if challenge_snapshot.policy.terminate_on_wrong_attempt
+                        && !challenge_snapshot.is_already_running
+                    {
                         let removed = st
                             .pending_challenges
                             .remove(&challenge_id)
                             .unwrap_or(challenge_snapshot);
                         st.app_to_challenge.remove(&removed.app_id);
+                        for &pid in &removed.pids {
+                            st.suspended_pids.remove(&pid);
+                        }
                         UnlockAction::TerminateAndFail {
                             challenge: removed,
                             locked_out_secs: (rem > 0).then_some(rem),
@@ -2902,6 +3165,31 @@ impl ServiceEngine {
                 return IpcResponse::Ok;
             };
             st.app_to_challenge.remove(&ch.app_id);
+            if ch.is_already_running {
+                let entry = st
+                    .parked_locked_apps
+                    .entry(ch.app_id.clone())
+                    .or_insert_with(|| (Vec::new(), Vec::new()));
+                for &pid in &ch.pids {
+                    if !entry.0.contains(&pid) {
+                        entry.0.push(pid);
+                    }
+                }
+                for &h in &ch.hidden_hwnds {
+                    if !entry.1.contains(&h) {
+                        entry.1.push(h);
+                    }
+                }
+                st.broadcast_event(IpcEvent::LockDismissed {
+                    challenge_id: ch.challenge_id,
+                    reason: "canceled".into(),
+                });
+                st.broadcast_status_changed();
+                return IpcResponse::Ok;
+            }
+            for &pid in &ch.pids {
+                st.suspended_pids.remove(&pid);
+            }
             ch
         };
 
@@ -3023,12 +3311,6 @@ impl ServiceEngine {
                 continue;
             }
 
-            let pe_id = proc_info
-                .exe_path
-                .as_deref()
-                .map(inspect_pe_identity)
-                .unwrap_or_default();
-
             let matched = apps.iter().find_map(|app| {
                 let group = app
                     .group_id
@@ -3037,13 +3319,11 @@ impl ServiceEngine {
                 if !PolicyEvaluator::is_app_active(app, group, active_profile.as_ref()) {
                     return None;
                 }
-                if PolicyEvaluator::matches_process_with_identity(
+                if PolicyEvaluator::matches_process(
                     app,
                     &exe_lower,
                     proc_info.exe_path.as_deref(),
                     proc_info.package_family_name.as_deref(),
-                    pe_id.sha256.as_deref(),
-                    pe_id.original_filename.as_deref(),
                 ) {
                     Some((app, group))
                 } else {
@@ -3055,18 +3335,24 @@ impl ServiceEngine {
                 continue;
             };
 
-            if st
-                .pending_challenges
-                .values()
-                .any(|ch| ch.pids.contains(&proc_info.pid))
+            if st.suspended_pids.contains(&proc_info.pid)
+                || st
+                    .pending_challenges
+                    .values()
+                    .any(|ch| ch.pids.contains(&proc_info.pid))
             {
                 continue;
             }
 
+            let hwnds = self.proc_ctrl.hide_windows(proc_info.pid);
             if self.proc_ctrl.suspend(proc_info.pid).is_err() {
+                if !hwnds.is_empty() {
+                    self.proc_ctrl.restore_windows(&hwnds);
+                }
                 continue;
             }
-            let hwnds = self.proc_ctrl.hide_windows(proc_info.pid);
+            st.suspended_pids.insert(proc_info.pid);
+            st.track_app_pid(&app.id, proc_info.pid);
 
             if let Some(existing_cid) = st.app_to_challenge.get(&app.id).cloned() {
                 if let Some(ch) = st.pending_challenges.get_mut(&existing_cid) {
@@ -3095,6 +3381,7 @@ impl ServiceEngine {
                     created_at: now,
                     timeout_secs: settings.prompt_timeout_secs.max(10),
                     prompt_sent: has_subscribers,
+                    is_already_running: true,
                 };
                 st.app_to_challenge
                     .insert(app.id.clone(), challenge_id.clone());
@@ -3203,7 +3490,7 @@ fn verify_credential_and_optional_totp(
     let totp_configured = st.vault.get_totp_config()?.is_some();
     let require_totp =
         totp_configured && !matches!(credential, CredentialInput::RecoveryKey { .. });
-    let normalized_totp = totp_code.map(str::trim);
+    let normalized_totp = totp_code.map(str::trim).filter(|s| !s.is_empty());
 
     match st
         .vault
@@ -4070,6 +4357,7 @@ mod tests {
             let mut st = engine.state.lock().await;
             st.pending_challenges.clear();
             st.app_to_challenge.clear();
+            st.suspended_pids.clear();
             let policy = LockPolicy {
                 session_ttl_secs: 600,
                 auto_relock: winlock_core::AutoRelockPolicy {
@@ -4101,6 +4389,7 @@ mod tests {
             st.app_to_challenge.clear();
             st.pid_to_app.clear();
             st.app_to_pids.clear();
+            st.suspended_pids.clear();
             let policy = LockPolicy {
                 session_ttl_secs: 600,
                 ..LockPolicy::default()

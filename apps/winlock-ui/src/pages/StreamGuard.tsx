@@ -165,6 +165,8 @@ export const StreamGuard: React.FC = () => {
       setApps((prev) =>
         prev.map((item) => (item.id === app.id ? updated : item))
       );
+      const nextSg = await tauriApi.getStreamGuardStatus().catch(() => null);
+      if (nextSg) setSgStatus(nextSg);
     } catch (err) {
       if (!(err instanceof AuthCancelledError)) {
         setError(err instanceof Error ? err.message : String(err));
@@ -174,8 +176,9 @@ export const StreamGuard: React.FC = () => {
 
   const handleAddTrigger = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = newTrigger.trim().toLowerCase();
-    if (!cleaned) return;
+    const raw = newTrigger.trim().toLowerCase();
+    if (!raw) return;
+    const cleaned = raw.includes(".") ? raw : `${raw}.exe`;
     if (config.auto_arm_triggers.some((t) => t.toLowerCase() === cleaned)) {
       setNewTrigger("");
       return;
@@ -272,7 +275,7 @@ export const StreamGuard: React.FC = () => {
           }
           action={
             <FluentToggle
-              checked={sgStatus?.armed ?? false}
+              checked={sgStatus?.manual_override ?? false}
               disabled={busy}
               onChange={(next) => void handleManualToggle(next)}
               ariaLabel="Manual Stream Guard"

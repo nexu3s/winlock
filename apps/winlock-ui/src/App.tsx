@@ -61,6 +61,8 @@ const MainWorkspaceInner: React.FC<{
   const [serviceConnected, setServiceConnected] = useState(false);
   const [connectionEpoch, setConnectionEpoch] = useState(0);
   const [uiUnlocked, setUiUnlocked] = useState(false);
+  const uiUnlockedRef = useRef(false);
+  const pendingTrayProfileRef = useRef<string | null>(null);
   const [onboardingActive, setOnboardingActive] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
   const [lockEpoch, setLockEpoch] = useState(0);
@@ -71,10 +73,18 @@ const MainWorkspaceInner: React.FC<{
   const [externalPauseOpen, setExternalPauseOpen] = useState(false);
   const [quitAuthOpen, setQuitAuthOpen] = useState(false);
 
+  useEffect(() => {
+    uiUnlockedRef.current = uiUnlocked;
+  }, [uiUnlocked]);
+
   const lockUiNow = useCallback(() => {
     clearAdminToken();
     setUiUnlocked(false);
     setLockEpoch((e) => e + 1);
+    void tauriApi
+      .getSecurityConfig()
+      .then((cfg) => setSecConfig(cfg))
+      .catch(() => {});
   }, [clearAdminToken]);
 
   const navigateTo = useCallback((page: NavPage) => {
@@ -160,6 +170,7 @@ const MainWorkspaceInner: React.FC<{
         setConnectionEpoch((e) => e + 1);
         void refreshState();
       } else {
+        setQuitAuthOpen(false);
         lockUiNow();
       }
     });
@@ -178,12 +189,18 @@ const MainWorkspaceInner: React.FC<{
       void tauriApi
         .getSecurityConfig()
         .then((cfg) => setSecConfig(cfg))
-        .catch(() => {});
-      setQuitAuthOpen(true);
+        .catch(() => {})
+        .finally(() => setQuitAuthOpen(true));
     });
     const u5 = tauriEvents.onTrayAuthRequired((payload) => {
       if (payload.action === "set_active_profile" && payload.profile_id) {
         const targetId = payload.profile_id;
+        // If WinLock is currently locked on AppLockGate, queue the profile switch until unlock
+        // instead of stacking AuthPromptModal on top of AppLockGate!
+        if (!uiUnlockedRef.current) {
+          pendingTrayProfileRef.current = targetId;
+          return;
+        }
         void withAdminAuth((auth) =>
           tauriApi.setActiveProfile(auth, targetId)
         )
@@ -307,13 +324,28 @@ const MainWorkspaceInner: React.FC<{
       {
         id: "about",
         title: isFa ? "درباره WinLock و لایسنس متن‌باز" : "About WinLock & license",
-        subtitle: "MIT / Apache-2.0, Rust + Tauri v2, Threat Model",
+        subtitle: "GNU GPLv3, Rust + Tauri v2, Threat Model",
         category: isFa ? "درباره" : "About",
         page: "about",
         keywords: ["about", "license", "github", "version", "threat", "درباره", "لایسنس", "نسخه"],
       },
     ],
     [isFa]
+  );
+
+  const quitAuthModal = (
+    <AuthPromptModal
+      open={quitAuthOpen}
+      title={t.dashboard.quitAuthTitle}
+      description={t.dashboard.quitAuthDesc}
+      securityConfig={secConfig}
+      helloAvailable={status?.hello_available ?? false}
+      onCancel={() => setQuitAuthOpen(false)}
+      onAuthenticated={async () => {
+        setQuitAuthOpen(false);
+        await tauriApi.confirmQuitApp();
+      }}
+    />
   );
 
   if (serviceConnected && (onboardingActive || (status && !status.initialized))) {
@@ -348,12 +380,14 @@ const MainWorkspaceInner: React.FC<{
             }}
           />
         </div>
+        {quitAuthModal}
       </div>
     );
   }
 
-  // Self-Locking WinLock App Gate: require authentication before revealing any workspace data!
-  if (serviceConnected && status?.initialized && !uiUnlocked) {
+  // Self-Locking WinLock App Gate: keep mounted whenever initialized & locked (even on transient
+  // service disconnect so workspace data is never exposed without authentication!).
+  if (status?.initialized && !uiUnlocked) {
     return (
       <div className="h-screen w-screen flex flex-col overflow-hidden bg-transparent">
         <TitleBar
@@ -365,6 +399,11 @@ const MainWorkspaceInner: React.FC<{
           onNavigate={() => {}}
           minimal
         />
+        {!serviceConnected && (
+          <div className="px-6 pt-3">
+            <ServiceOfflineBanner onRetry={() => void refreshState()} />
+          </div>
+        )}
         <AppLockGate
           securityConfig={secConfig}
           helloAvailable={status.hello_available}
@@ -375,9 +414,19 @@ const MainWorkspaceInner: React.FC<{
             }
             setUiUnlocked(true);
             setConnectionEpoch((e) => e + 1);
-            void refreshState();
+            const queuedProfileId = pendingTrayProfileRef.current;
+            pendingTrayProfileRef.current = null;
+            if (queuedProfileId) {
+              void tauriApi
+                .setActiveProfile(proof, queuedProfileId)
+                .catch(() => {})
+                .finally(() => void refreshState());
+            } else {
+              void refreshState();
+            }
           }}
         />
+        {quitAuthModal}
       </div>
     );
   }
@@ -470,18 +519,7 @@ const MainWorkspaceInner: React.FC<{
         onNavigate={navigateTo}
       />
 
-      <AuthPromptModal
-        open={quitAuthOpen}
-        title={t.dashboard.quitAuthTitle}
-        description={t.dashboard.quitAuthDesc}
-        securityConfig={secConfig}
-        helloAvailable={status?.hello_available ?? false}
-        onCancel={() => setQuitAuthOpen(false)}
-        onAuthenticated={async () => {
-          setQuitAuthOpen(false);
-          await tauriApi.confirmQuitApp();
-        }}
-      />
+      {quitAuthModal}
     </div>
   );
 };

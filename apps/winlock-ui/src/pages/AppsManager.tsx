@@ -177,9 +177,10 @@ export const AppsManager: React.FC = () => {
             try {
               await lockExeFromPath(path);
             } catch (err) {
-              if (!(err instanceof AuthCancelledError)) {
-                setError(err instanceof Error ? err.message : String(err));
+              if (err instanceof AuthCancelledError) {
+                break;
               }
+              setError(err instanceof Error ? err.message : String(err));
             }
           }
           await loadVaultAppsAndGroups();

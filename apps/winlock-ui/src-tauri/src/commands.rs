@@ -180,7 +180,11 @@ pub async fn submit_unlock(
         .await?
     {
         IpcResponse::UnlockOutcome(outcome) => {
-            if outcome.granted || outcome.terminated {
+            let is_stale_challenge = outcome
+                .error
+                .as_deref()
+                .is_some_and(|e| e.to_ascii_lowercase().contains("challenge not found"));
+            if outcome.granted || outcome.terminated || is_stale_challenge {
                 let (_, next_front) = state.remove_lock_prompt(&outcome.challenge_id).await;
                 let queue_len = state.pending_lock_prompts.read().await.len();
                 let _ = app.emit("winlock://lock-queue-changed", queue_len);
@@ -791,17 +795,12 @@ pub async fn check_windows_hello_availability() -> Result<HelloAvailabilityDto, 
 
 #[tauri::command]
 pub async fn trigger_windows_hello(
-    app: AppHandle,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     prompt_message: String,
 ) -> Result<WindowsHelloPromptResult, String> {
-    let target_window = app
-        .get_webview_window(overlay::LOCK_OVERLAY_LABEL)
-        .filter(|w| w.is_visible().unwrap_or(false))
-        .or_else(|| app.get_webview_window("main"))
-        .ok_or_else(|| "No WinLock window available for Windows Hello".to_string())?;
-
-    let hwnd = overlay::extract_hwnd(&target_window)?;
+    // Always bind Windows Hello to the exact window that invoked it (main vs lock-overlay).
+    let hwnd = overlay::extract_hwnd(&window)?;
     let outcome = request_hello_verification_for_window(hwnd, &prompt_message).await;
 
     match outcome {
@@ -905,18 +904,22 @@ pub fn confirm_quit_app(app: AppHandle, state: State<'_, Arc<AppState>>) {
 }
 
 #[tauri::command]
-pub fn get_system_theme() -> WindowsSystemTheme {
-    query_system_theme()
+pub async fn get_system_theme() -> WindowsSystemTheme {
+    tauri::async_runtime::spawn_blocking(query_system_theme)
+        .await
+        .unwrap_or_else(|_| query_system_theme())
 }
 
 #[tauri::command]
-pub fn apply_window_theme(
+pub async fn apply_window_theme(
     app: AppHandle,
     theme_ctrl: State<'_, ThemeControllerState>,
     theme_mode: String,
     backdrop: Option<String>,
-) -> WindowsSystemTheme {
-    let sys = query_system_theme();
+) -> Result<WindowsSystemTheme, String> {
+    let sys = tauri::async_runtime::spawn_blocking(query_system_theme)
+        .await
+        .map_err(|e| format!("query_system_theme failed: {e}"))?;
     let normalized_mode = match theme_mode.as_str() {
         "dark" => "dark".to_string(),
         "light" => "light".to_string(),
@@ -947,7 +950,7 @@ pub fn apply_window_theme(
     }
 
     apply_backdrop_for_app(&app, effective_dark, next_backdrop);
-    sys
+    Ok(sys)
 }
 
 #[tauri::command]
@@ -1269,20 +1272,30 @@ pub async fn check_github_updates() -> UpdateCheckResult {
                         detail: None,
                     };
                 }
+                // GitHub API error JSON (e.g. 403 rate-limit or 404 Not Found) carries `"message"`.
+                if let Some(msg) = val.get("message").and_then(|v| v.as_str()) {
+                    return UpdateCheckResult {
+                        status: "offline".into(),
+                        current_version: current,
+                        latest_version: None,
+                        release_url: Some("https://github.com/nexu3s/winlock/releases".into()),
+                        detail: Some(msg.to_string()),
+                    };
+                }
             }
             UpdateCheckResult {
-                status: "up_to_date".into(),
+                status: "offline".into(),
                 current_version: current,
                 latest_version: None,
                 release_url: Some("https://github.com/nexu3s/winlock/releases".into()),
-                detail: Some("No newer release published yet.".into()),
+                detail: Some("Unexpected response from GitHub Releases.".into()),
             }
         }
         _ => UpdateCheckResult {
             status: "offline".into(),
             current_version: current,
             latest_version: None,
-            release_url: Some("https://github.com/winlock-org/winlock/releases".into()),
+            release_url: Some("https://github.com/nexu3s/winlock/releases".into()),
             detail: Some("Could not contact GitHub Releases (offline or rate-limited).".into()),
         },
     }
@@ -1306,6 +1319,8 @@ fn csv_escape_safe(raw: &str) -> String {
 pub async fn export_audit_logs_csv(
     state: State<'_, Arc<AppState>>,
     output_path: String,
+    event_kind: Option<AuditEventKind>,
+    search: Option<String>,
 ) -> Result<usize, String> {
     let trimmed = output_path.trim();
     if !trimmed.to_ascii_lowercase().ends_with(".csv") {
@@ -1315,8 +1330,8 @@ pub async fn export_audit_logs_csv(
         .send_request(IpcRequest::QueryAuditLogs {
             limit: 5_000,
             offset: 0,
-            event_kind: None,
-            search: None,
+            event_kind,
+            search,
         })
         .await?
     {
@@ -1329,15 +1344,18 @@ pub async fn export_audit_logs_csv(
     };
 
     // UTF-8 BOM ensures Persian/Unicode characters open cleanly in Microsoft Excel.
-    let mut csv = String::from("\u{FEFF}seq,timestamp,event_kind,target,outcome,entry_hash\r\n");
+    let mut csv =
+        String::from("\u{FEFF}seq,timestamp,event_kind,target,outcome,details,entry_hash\r\n");
     for e in &entries {
+        let details_str = serde_json::to_string(&e.details).unwrap_or_default();
         csv.push_str(&format!(
-            "{},{},{},{},{},{}\r\n",
+            "{},{},{},{},{},{},{}\r\n",
             e.seq,
             csv_escape_safe(&e.timestamp.to_rfc3339()),
             csv_escape_safe(&format!("{:?}", e.event_kind)),
             csv_escape_safe(&e.target),
             csv_escape_safe(&format!("{:?}", e.outcome)),
+            csv_escape_safe(&details_str),
             csv_escape_safe(&e.entry_hash),
         ));
     }
