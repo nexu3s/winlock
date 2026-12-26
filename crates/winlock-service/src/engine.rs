@@ -22,8 +22,8 @@ use winlock_ipc::{
 };
 use winlock_windows::{
     exe_name_from_path, get_user_idle_duration_secs, hide_process_windows_cross_session,
-    inspect_pe_identity, is_process_minimized_cross_session, list_running_processes,
-    protect_bytes, restore_process_windows_cross_session, restore_windows_toasts, resume_process,
+    inspect_pe_identity, is_process_minimized_cross_session, list_running_processes, protect_bytes,
+    restore_process_windows_cross_session, restore_windows_toasts, resume_process,
     set_windows_toasts_suppressed, suspend_process, terminate_process, ProcessEvent,
     RunningProcess, WinResult,
 };
@@ -389,32 +389,32 @@ impl ServiceEngine {
             }
 
             // Priority 1: Repair / Lend My PC Strict Allowlist Mode (SEC-01: cross-checks PE OriginalFilename).
-            if st.repair_mode_active {
-                if !PolicyEvaluator::is_allowed_in_repair_mode_with_identity(
+            if st.repair_mode_active
+                && !PolicyEvaluator::is_allowed_in_repair_mode_with_identity(
                     &st.repair_mode_config,
                     &effective_exe_name,
                     pe_id.original_filename.as_deref(),
-                ) {
-                    st.repair_mode_blocked_attempts.push(RepairBlockedAttempt {
-                        timestamp: Utc::now(),
-                        exe_name: effective_exe_name.clone(),
-                        image_path: image_path.clone(),
-                    });
-                    let _ = st.record_and_broadcast_audit(
-                        AuditEventKind::AppLocked,
-                        &effective_exe_name,
-                        AuditOutcome::Denied,
-                        serde_json::json!({
-                            "reason": "repair_mode_allowlist",
-                            "pid": pid,
-                            "image_path": image_path,
-                        }),
-                    );
-                    let repair_status = st.build_repair_mode_status();
-                    st.broadcast_event(IpcEvent::RepairModeChanged(repair_status));
-                    st.broadcast_status_changed();
-                    repair_block_pid = Some((pid, effective_exe_name.clone(), image_path.clone()));
-                }
+                )
+            {
+                st.repair_mode_blocked_attempts.push(RepairBlockedAttempt {
+                    timestamp: Utc::now(),
+                    exe_name: effective_exe_name.clone(),
+                    image_path: image_path.clone(),
+                });
+                let _ = st.record_and_broadcast_audit(
+                    AuditEventKind::AppLocked,
+                    &effective_exe_name,
+                    AuditOutcome::Denied,
+                    serde_json::json!({
+                        "reason": "repair_mode_allowlist",
+                        "pid": pid,
+                        "image_path": image_path,
+                    }),
+                );
+                let repair_status = st.build_repair_mode_status();
+                st.broadcast_event(IpcEvent::RepairModeChanged(repair_status));
+                st.broadcast_status_changed();
+                repair_block_pid = Some((pid, effective_exe_name.clone(), image_path.clone()));
             }
 
             if repair_block_pid.is_none() {
@@ -437,7 +437,11 @@ impl ServiceEngine {
                         .as_deref()
                         .and_then(|gid| groups.iter().find(|g| g.id == gid))
                         .cloned();
-                    if !PolicyEvaluator::is_app_active(&app, group.as_ref(), active_profile.as_ref()) {
+                    if !PolicyEvaluator::is_app_active(
+                        &app,
+                        group.as_ref(),
+                        active_profile.as_ref(),
+                    ) {
                         return None;
                     }
                     if PolicyEvaluator::matches_process_with_identity(
@@ -745,7 +749,11 @@ impl ServiceEngine {
                 .sessions
                 .apply_trigger(RelockTrigger::WorkstationLockedOrSleep);
             if !relocked.is_empty() {
-                debug!(?event, count = relocked.len(), "expired session tickets on lock/sleep");
+                debug!(
+                    ?event,
+                    count = relocked.len(),
+                    "expired session tickets on lock/sleep"
+                );
                 st.broadcast_status_changed();
             }
             relocked
@@ -885,7 +893,10 @@ impl ServiceEngine {
                     relocked_ids.extend(st.sessions.expire_idle_for_duration(secs));
                 }
                 for app_id in minimized_apps {
-                    relocked_ids.extend(st.sessions.apply_trigger(RelockTrigger::AppMinimized(app_id)));
+                    relocked_ids.extend(
+                        st.sessions
+                            .apply_trigger(RelockTrigger::AppMinimized(app_id)),
+                    );
                 }
                 if !relocked_ids.is_empty() {
                     st.broadcast_status_changed();
@@ -1406,7 +1417,9 @@ impl ServiceEngine {
 
             let mut created_any = false;
             for app_id in unique_ids {
-                if st.app_to_challenge.contains_key(&app_id) || st.sessions.is_unlocked(&app_id, now) {
+                if st.app_to_challenge.contains_key(&app_id)
+                    || st.sessions.is_unlocked(&app_id, now)
+                {
                     continue;
                 }
                 let Some(app) = apps.iter().find(|a| a.id == app_id) else {
@@ -1548,7 +1561,9 @@ impl ServiceEngine {
                 self.handle_submit_unlock(challenge_id, credential, totp_code, peer)
                     .await
             }
-            IpcRequest::CancelUnlock { challenge_id } => self.handle_cancel_unlock(challenge_id).await,
+            IpcRequest::CancelUnlock { challenge_id } => {
+                self.handle_cancel_unlock(challenge_id).await
+            }
             IpcRequest::ResetCredentialsWithRecoveryKey {
                 recovery_key,
                 new_master_password,
@@ -1799,7 +1814,10 @@ impl ServiceEngine {
                     Err(err) => core_err_to_ipc(err),
                 }
             }
-            IpcRequest::BeginTotpSetup { auth, account_label } => {
+            IpcRequest::BeginTotpSetup {
+                auth,
+                account_label,
+            } => {
                 let mut st = self.state.lock().await;
                 if let Err(resp) = verify_auth_proof(&mut st, &auth, peer) {
                     return resp;
@@ -1979,11 +1997,13 @@ impl ServiceEngine {
                         checked_count,
                         error: None,
                     },
-                    Err(CoreError::AuditTampered { seq, reason }) => IpcResponse::AuditChainStatus {
-                        valid: false,
-                        checked_count: 0,
-                        error: Some(format!("seq {seq}: {reason}")),
-                    },
+                    Err(CoreError::AuditTampered { seq, reason }) => {
+                        IpcResponse::AuditChainStatus {
+                            valid: false,
+                            checked_count: 0,
+                            error: Some(format!("seq {seq}: {reason}")),
+                        }
+                    }
                     Err(err) => core_err_to_ipc(err),
                 }
             }
@@ -2027,16 +2047,16 @@ impl ServiceEngine {
                 if let Err(resp) = verify_auth_proof(&mut st, &auth, peer) {
                     return resp;
                 }
-                let bytes = match base64::engine::general_purpose::STANDARD.decode(&backup_bytes_b64)
-                {
-                    Ok(b) => b,
-                    Err(err) => {
-                        return IpcResponse::Error {
-                            code: "invalid_backup".into(),
-                            message: format!("invalid base64 backup payload: {err}"),
-                        };
-                    }
-                };
+                let bytes =
+                    match base64::engine::general_purpose::STANDARD.decode(&backup_bytes_b64) {
+                        Ok(b) => b,
+                        Err(err) => {
+                            return IpcResponse::Error {
+                                code: "invalid_backup".into(),
+                                message: format!("invalid base64 backup payload: {err}"),
+                            };
+                        }
+                    };
                 match st.vault.import_encrypted_backup(&bytes, &passphrase) {
                     Ok(()) => {
                         st.admin_tokens.clear();
@@ -2146,12 +2166,8 @@ impl ServiceEngine {
             return core_err_to_ipc(err);
         }
 
-        match verify_credential_and_optional_totp(
-            &mut st,
-            &credential,
-            totp_code.as_deref(),
-            peer,
-        ) {
+        match verify_credential_and_optional_totp(&mut st, &credential, totp_code.as_deref(), peer)
+        {
             Ok(AuthVerifyOutcome::Verified) => {
                 let token = st.issue_admin_token(Utc::now());
                 IpcResponse::AuthResult(AuthResult {
@@ -2336,11 +2352,10 @@ impl ServiceEngine {
                     let supplied_totp = totp_code.as_deref().map(str::trim);
                     if let Some(code) = supplied_totp {
                         if challenge_snapshot.policy.terminate_on_wrong_attempt {
-                            match st.vault.verify_primary_and_totp(
-                                &credential,
-                                Some(code),
-                                true,
-                            ) {
+                            match st
+                                .vault
+                                .verify_primary_and_totp(&credential, Some(code), true)
+                            {
                                 Ok(PrimaryTotpStatus::Verified) => Ok(Ok(())),
                                 Ok(PrimaryTotpStatus::NeedsTotp) => Ok(Err(UnlockOutcome {
                                     challenge_id: challenge_id.clone(),
@@ -2430,8 +2445,10 @@ impl ServiceEngine {
                 }
             } else {
                 // Single-step unlock (no TOTP 2FA required, or RecoveryKey emergency bypass).
-                if !is_method_allowed_for_single_step(&challenge_snapshot.policy, credential.method())
-                {
+                if !is_method_allowed_for_single_step(
+                    &challenge_snapshot.policy,
+                    credential.method(),
+                ) {
                     return IpcResponse::UnlockOutcome(UnlockOutcome {
                         challenge_id,
                         granted: false,
@@ -2691,23 +2708,22 @@ impl ServiceEngine {
         }
 
         let proc_ctrl = Arc::clone(&self.proc_ctrl);
-        let running = match tokio::task::spawn_blocking(move || proc_ctrl.list_running_processes())
-            .await
-        {
-            Ok(Ok(procs)) => procs,
-            Ok(Err(err)) => {
-                return IpcResponse::Error {
-                    code: "process_enum_failed".into(),
-                    message: err.to_string(),
-                };
-            }
-            Err(err) => {
-                return IpcResponse::Error {
-                    code: "internal_error".into(),
-                    message: format!("process enumeration task failed: {err}"),
-                };
-            }
-        };
+        let running =
+            match tokio::task::spawn_blocking(move || proc_ctrl.list_running_processes()).await {
+                Ok(Ok(procs)) => procs,
+                Ok(Err(err)) => {
+                    return IpcResponse::Error {
+                        code: "process_enum_failed".into(),
+                        message: err.to_string(),
+                    };
+                }
+                Err(err) => {
+                    return IpcResponse::Error {
+                        code: "internal_error".into(),
+                        message: format!("process enumeration task failed: {err}"),
+                    };
+                }
+            };
 
         let current_pid = std::process::id();
         let mut st = self.state.lock().await;
@@ -2942,7 +2958,8 @@ fn verify_credential_and_optional_totp(
     }
 
     let totp_configured = st.vault.get_totp_config()?.is_some();
-    let require_totp = totp_configured && !matches!(credential, CredentialInput::RecoveryKey { .. });
+    let require_totp =
+        totp_configured && !matches!(credential, CredentialInput::RecoveryKey { .. });
     let normalized_totp = totp_code.map(str::trim);
 
     match st
@@ -2955,6 +2972,7 @@ fn verify_credential_and_optional_totp(
     }
 }
 
+#[allow(clippy::result_large_err)]
 fn verify_auth_proof(
     st: &mut RuntimeState,
     auth: &AuthProof,
@@ -3391,7 +3409,12 @@ mod tests {
 
         engine.run_tick_once().await;
         assert_eq!(mock.terminated.lock().expect("lock").clone(), vec![3001]);
-        assert!(!engine.state.lock().await.pending_challenges.contains_key(&cid));
+        assert!(!engine
+            .state
+            .lock()
+            .await
+            .pending_challenges
+            .contains_key(&cid));
 
         // Now test CancelUnlock on a fresh challenge.
         engine
@@ -3632,7 +3655,9 @@ mod tests {
             IpcResponse::Pong { dev_mode: true, .. }
         ));
 
-        let status = engine.dispatch_request(IpcRequest::GetStatus, &ui_peer).await;
+        let status = engine
+            .dispatch_request(IpcRequest::GetStatus, &ui_peer)
+            .await;
         assert!(matches!(
             status,
             IpcResponse::Status(ServiceStatus {
@@ -3888,7 +3913,13 @@ mod tests {
             IpcResponse::Error { ref code, .. } if code == "totp_required"
         ));
         assert_eq!(
-            engine.state.lock().await.vault.brute_force().consecutive_failures(),
+            engine
+                .state
+                .lock()
+                .await
+                .vault
+                .brute_force()
+                .consecutive_failures(),
             2
         );
 
@@ -4086,7 +4117,9 @@ mod tests {
             let mut settings = st.vault.get_settings().expect("settings");
             settings.stream_guard.enabled = true;
             settings.stream_guard.suppress_notifications = false;
-            st.vault.update_settings(&settings).expect("update settings");
+            st.vault
+                .update_settings(&settings)
+                .expect("update settings");
         }
 
         // 1. Stream Guard auto-arms when obs64.exe is running & locks sensitive app-chrome.
@@ -4243,7 +4276,9 @@ mod tests {
         ));
 
         // SEC-05: LockAllNow MUST immediately revoke all active admin_tokens!
-        let lock_resp = engine.dispatch_request(IpcRequest::LockAllNow, &ui_peer).await;
+        let lock_resp = engine
+            .dispatch_request(IpcRequest::LockAllNow, &ui_peer)
+            .await;
         assert!(matches!(lock_resp, IpcResponse::Ok));
 
         let reused_after_lock = engine

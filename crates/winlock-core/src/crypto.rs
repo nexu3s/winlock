@@ -203,7 +203,11 @@ pub fn verify_secret(secret: &[u8], phc_hash: &str) -> CoreResult<bool> {
 }
 
 /// Derive a 256-bit key-encryption key (KEK) from a passphrase and 16-byte salt using Argon2id.
-pub fn derive_kek(passphrase: &str, salt: &[u8; 16], params: Argon2Params) -> CoreResult<MasterKey> {
+pub fn derive_kek(
+    passphrase: &str,
+    salt: &[u8; 16],
+    params: Argon2Params,
+) -> CoreResult<MasterKey> {
     let argon2 = params.build_argon2()?;
     let mut key_bytes = Zeroizing::new([0u8; 32]);
     argon2
@@ -312,8 +316,8 @@ mod tests {
         assert!(verify_secret(b"CorrectHorseBattery", &fast_hash).expect("verify ok"));
         assert!(!verify_secret(b"WrongPassword", &fast_hash).expect("verify mismatch"));
 
-        let prod_hash =
-            hash_secret(b"ProdSecret#2026", Argon2Params::default()).expect("default hash succeeds");
+        let prod_hash = hash_secret(b"ProdSecret#2026", Argon2Params::default())
+            .expect("default hash succeeds");
         assert!(prod_hash.starts_with("$argon2id$v=19$m=65536,t=3,p=4$"));
         assert!(verify_secret(b"ProdSecret#2026", &prod_hash).expect("verify prod ok"));
         assert!(!verify_secret(b"Nope", &prod_hash).expect("verify prod mismatch"));

@@ -77,16 +77,22 @@ fn check_hello_availability_on_mta() -> HelloAvailability {
 
     let op = match UserConsentVerifier::CheckAvailabilityAsync() {
         Ok(op) => op,
-        Err(err) => return HelloAvailability::Unknown(format!("CheckAvailabilityAsync failed: {err}")),
+        Err(err) => {
+            return HelloAvailability::Unknown(format!("CheckAvailabilityAsync failed: {err}"))
+        }
     };
 
     match op.get() {
         Ok(UserConsentVerifierAvailability::Available) => HelloAvailability::Available,
-        Ok(UserConsentVerifierAvailability::DeviceNotPresent) => HelloAvailability::DeviceNotPresent,
+        Ok(UserConsentVerifierAvailability::DeviceNotPresent) => {
+            HelloAvailability::DeviceNotPresent
+        }
         Ok(UserConsentVerifierAvailability::NotConfiguredForUser) => {
             HelloAvailability::NotConfiguredForUser
         }
-        Ok(UserConsentVerifierAvailability::DisabledByPolicy) => HelloAvailability::DisabledByPolicy,
+        Ok(UserConsentVerifierAvailability::DisabledByPolicy) => {
+            HelloAvailability::DisabledByPolicy
+        }
         Ok(UserConsentVerifierAvailability::DeviceBusy) => {
             HelloAvailability::Unknown("device_busy".into())
         }
@@ -103,9 +109,9 @@ pub fn check_hello_availability() -> HelloAvailability {
         .spawn(check_hello_availability_on_mta);
 
     match handle {
-        Ok(join) => join
-            .join()
-            .unwrap_or_else(|_| HelloAvailability::Unknown("hello availability thread panicked".into())),
+        Ok(join) => join.join().unwrap_or_else(|_| {
+            HelloAvailability::Unknown("hello availability thread panicked".into())
+        }),
         Err(err) => HelloAvailability::Unknown(format!("failed to spawn hello thread: {err}")),
     }
 }
@@ -122,9 +128,9 @@ pub fn request_hello_verification_for_window_blocking(
         .spawn(move || request_hello_on_mta(hwnd, &message));
 
     match handle {
-        Ok(join) => join
-            .join()
-            .unwrap_or_else(|_| HelloVerifyOutcome::Failed("hello verification thread panicked".into())),
+        Ok(join) => join.join().unwrap_or_else(|_| {
+            HelloVerifyOutcome::Failed("hello verification thread panicked".into())
+        }),
         Err(err) => HelloVerifyOutcome::Failed(format!("failed to spawn hello thread: {err}")),
     }
 }

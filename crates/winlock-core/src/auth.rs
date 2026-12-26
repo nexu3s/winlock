@@ -494,7 +494,9 @@ mod tests {
         assert!(!verify_totp_code(&rfc_secret_b32, &code_at_59, 65, 0).expect("no skew fails"));
         assert!(verify_totp_code(&rfc_secret_b32, &code_at_59, 65, 1).expect("skew=1 accepts"));
         // Out of skew at t=95 (step 3 vs step 1)
-        assert!(!verify_totp_code(&rfc_secret_b32, &code_at_59, 95, 1).expect("skew=1 rejects step+2"));
+        assert!(
+            !verify_totp_code(&rfc_secret_b32, &code_at_59, 95, 1).expect("skew=1 rejects step+2")
+        );
         // Wrong code rejected
         assert!(!verify_totp_code(&rfc_secret_b32, "000000", 59, 1).expect("wrong code"));
     }
@@ -510,9 +512,11 @@ mod tests {
         assert!(enrollment.qr_svg.contains("<svg"));
         assert!(enrollment.qr_svg.contains("</svg>"));
 
-        let code = compute_totp_code(&enrollment.secret_base32, 1_700_000_000, 30, 6)
-            .expect("compute ok");
-        assert!(verify_totp_code(&enrollment.secret_base32, &code, 1_700_000_000, 1)
-            .expect("verify ok"));
+        let code =
+            compute_totp_code(&enrollment.secret_base32, 1_700_000_000, 30, 6).expect("compute ok");
+        assert!(
+            verify_totp_code(&enrollment.secret_base32, &code, 1_700_000_000, 1)
+                .expect("verify ok")
+        );
     }
 }

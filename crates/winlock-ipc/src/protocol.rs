@@ -365,7 +365,10 @@ pub async fn write_frame<W: AsyncWrite + Unpin>(
 /// Rejects `0`-byte frames and frames exceeding [`MAX_FRAME_SIZE`] before allocating a buffer.
 pub async fn read_frame<R: AsyncRead + Unpin>(reader: &mut R) -> IpcResult<IpcEnvelope> {
     let mut len_buf = [0u8; 4];
-    reader.read_exact(&mut len_buf).await.map_err(map_io_error)?;
+    reader
+        .read_exact(&mut len_buf)
+        .await
+        .map_err(map_io_error)?;
 
     let len = u32::from_le_bytes(len_buf) as usize;
     if len == 0 {
@@ -379,7 +382,10 @@ pub async fn read_frame<R: AsyncRead + Unpin>(reader: &mut R) -> IpcResult<IpcEn
     }
 
     let mut payload = vec![0u8; len];
-    reader.read_exact(&mut payload).await.map_err(map_io_error)?;
+    reader
+        .read_exact(&mut payload)
+        .await
+        .map_err(map_io_error)?;
 
     let envelope = serde_json::from_slice(&payload)?;
     Ok(envelope)
@@ -577,9 +583,7 @@ mod tests {
                 auth: cred_proof.clone(),
                 duration_secs: Some(300),
             },
-            IpcRequest::ResumeProtection {
-                auth: cred_proof,
-            },
+            IpcRequest::ResumeProtection { auth: cred_proof },
             IpcRequest::QueryAuditLogs {
                 limit: 50,
                 offset: 10,

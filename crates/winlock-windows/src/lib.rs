@@ -71,8 +71,7 @@ mod tests {
             protect_bytes(secret, entropy, DpapiScope::CurrentUser).expect("DPAPI protect failed");
         assert_ne!(protected.as_slice(), secret);
 
-        let unprotected =
-            unprotect_bytes(&protected, entropy).expect("DPAPI unprotect failed");
+        let unprotected = unprotect_bytes(&protected, entropy).expect("DPAPI unprotect failed");
         assert_eq!(unprotected.as_slice(), secret);
 
         let wrong_entropy = unprotect_bytes(&protected, b"wrong-entropy");
@@ -160,7 +159,9 @@ mod tests {
         assert!(!apps::is_noise_uninstall_entry("KB123"));
         assert!(apps::is_noise_uninstall_entry("KB5034441"));
         assert!(apps::is_noise_uninstall_entry("KB5034441 Security Update"));
-        assert!(apps::is_noise_uninstall_entry("Microsoft Visual C++ 2022 Redistributable"));
+        assert!(apps::is_noise_uninstall_entry(
+            "Microsoft Visual C++ 2022 Redistributable"
+        ));
     }
 
     #[test]
@@ -195,9 +196,8 @@ mod tests {
             .expect("decode base64 png");
         assert!(decoded_bytes.len() <= 128 * 1024);
 
-        let decoded_img =
-            image::load_from_memory_with_format(&decoded_bytes, ImageFormat::Png)
-                .expect("load resized png");
+        let decoded_img = image::load_from_memory_with_format(&decoded_bytes, ImageFormat::Png)
+            .expect("load resized png");
         assert!(decoded_img.width() <= 64);
         assert!(decoded_img.height() <= 64);
     }
@@ -254,7 +254,10 @@ mod tests {
                 .as_deref()
                 .is_some_and(|n| n.contains("notepad")));
         }
-        assert_eq!(parse_hotkey_chord("Ctrl+Shift+H"), Some((0x4000 | 0x0002 | 0x0004, 0x48)));
+        assert_eq!(
+            parse_hotkey_chord("Ctrl+Shift+H"),
+            Some((0x4000 | 0x0002 | 0x0004, 0x48))
+        );
         assert!(parse_hotkey_chord("H").is_none());
     }
 }

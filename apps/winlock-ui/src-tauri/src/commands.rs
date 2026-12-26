@@ -85,7 +85,9 @@ pub fn get_service_connection_status(state: State<'_, Arc<AppState>>) -> bool {
 }
 
 #[tauri::command]
-pub async fn get_cached_admin_token(state: State<'_, Arc<AppState>>) -> Result<Option<String>, String> {
+pub async fn get_cached_admin_token(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Option<String>, String> {
     Ok(state.get_admin_token().await)
 }
 
@@ -157,9 +159,7 @@ pub async fn verify_auth(
         .await?
     {
         IpcResponse::AuthResult(res) => Ok(res),
-        other => Err(format!(
-            "Unexpected IPC response for VerifyAuth: {other:?}"
-        )),
+        other => Err(format!("Unexpected IPC response for VerifyAuth: {other:?}")),
     }
 }
 
@@ -298,9 +298,7 @@ pub async fn remove_locked_app(
 pub async fn list_groups(state: State<'_, Arc<AppState>>) -> Result<Vec<AppGroup>, String> {
     match state.send_request(IpcRequest::ListGroups).await? {
         IpcResponse::Groups(groups) => Ok(groups),
-        other => Err(format!(
-            "Unexpected IPC response for ListGroups: {other:?}"
-        )),
+        other => Err(format!("Unexpected IPC response for ListGroups: {other:?}")),
     }
 }
 
@@ -575,9 +573,7 @@ pub async fn update_settings(
 pub async fn lock_all_now(state: State<'_, Arc<AppState>>) -> Result<(), String> {
     match state.send_request(IpcRequest::LockAllNow).await? {
         IpcResponse::Ok => Ok(()),
-        other => Err(format!(
-            "Unexpected IPC response for LockAllNow: {other:?}"
-        )),
+        other => Err(format!("Unexpected IPC response for LockAllNow: {other:?}")),
     }
 }
 
@@ -960,7 +956,9 @@ pub async fn get_stream_guard_status(
 ) -> Result<StreamGuardStatus, String> {
     match state.send_request(IpcRequest::GetStreamGuardStatus).await? {
         IpcResponse::StreamGuardStatus(status) => Ok(status),
-        other => Err(format!("Unexpected IPC response for GetStreamGuardStatus: {other:?}")),
+        other => Err(format!(
+            "Unexpected IPC response for GetStreamGuardStatus: {other:?}"
+        )),
     }
 }
 
@@ -975,7 +973,9 @@ pub async fn set_stream_guard_manual(
         .await?
     {
         IpcResponse::StreamGuardStatus(status) => Ok(status),
-        other => Err(format!("Unexpected IPC response for SetStreamGuardManual: {other:?}")),
+        other => Err(format!(
+            "Unexpected IPC response for SetStreamGuardManual: {other:?}"
+        )),
     }
 }
 
@@ -985,7 +985,9 @@ pub async fn trigger_panic_veil(
 ) -> Result<StreamGuardStatus, String> {
     match state.send_request(IpcRequest::TriggerPanicVeil).await? {
         IpcResponse::StreamGuardStatus(status) => Ok(status),
-        other => Err(format!("Unexpected IPC response for TriggerPanicVeil: {other:?}")),
+        other => Err(format!(
+            "Unexpected IPC response for TriggerPanicVeil: {other:?}"
+        )),
     }
 }
 
@@ -995,7 +997,9 @@ pub async fn get_repair_mode_status(
 ) -> Result<RepairModeStatus, String> {
     match state.send_request(IpcRequest::GetRepairModeStatus).await? {
         IpcResponse::RepairModeStatus(status) => Ok(status),
-        other => Err(format!("Unexpected IPC response for GetRepairModeStatus: {other:?}")),
+        other => Err(format!(
+            "Unexpected IPC response for GetRepairModeStatus: {other:?}"
+        )),
     }
 }
 
@@ -1010,7 +1014,9 @@ pub async fn enable_repair_mode(
         .await?
     {
         IpcResponse::RepairModeStatus(status) => Ok(status),
-        other => Err(format!("Unexpected IPC response for EnableRepairMode: {other:?}")),
+        other => Err(format!(
+            "Unexpected IPC response for EnableRepairMode: {other:?}"
+        )),
     }
 }
 
@@ -1024,7 +1030,9 @@ pub async fn disable_repair_mode(
         .await?
     {
         IpcResponse::RepairModeStatus(status) => Ok(status),
-        other => Err(format!("Unexpected IPC response for DisableRepairMode: {other:?}")),
+        other => Err(format!(
+            "Unexpected IPC response for DisableRepairMode: {other:?}"
+        )),
     }
 }
 
@@ -1047,8 +1055,8 @@ pub fn get_autostart_enabled() -> bool {
 
 #[tauri::command]
 pub fn set_autostart_enabled(enabled: bool) -> Result<bool, String> {
-    let exe = std::env::current_exe()
-        .map_err(|e| format!("Failed to locate WinLock executable: {e}"))?;
+    let exe =
+        std::env::current_exe().map_err(|e| format!("Failed to locate WinLock executable: {e}"))?;
     winlock_windows::set_windows_autostart_enabled(enabled, &exe.to_string_lossy())
         .map_err(|e| format!("Failed to update Windows startup setting: {e}"))?;
     Ok(winlock_windows::get_windows_autostart_enabled())

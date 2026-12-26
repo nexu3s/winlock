@@ -24,7 +24,11 @@ use crate::crypto::{
     verify_secret, Argon2Params, MasterKey,
 };
 use crate::error::{CoreError, CoreResult};
-use crate::policy::{AppGroup, AppKind, BruteForceGuard, LockedApp, Profile, UiAndSecuritySettings};
+use crate::policy::{
+    AppGroup, AppKind, BruteForceGuard, LockedApp, Profile, UiAndSecuritySettings,
+};
+
+type CredentialBlobRow = (Vec<u8>, Option<Vec<u8>>);
 
 /// Entropy passed to Windows DPAPI when wrapping/unwrapping the vault `MasterKey`.
 pub const VAULT_DPAPI_ENTROPY: &[u8] = b"winlock-vault-v1";
@@ -310,7 +314,9 @@ impl Vault {
         if !self.is_initialized()? {
             return Err(CoreError::NotInitialized);
         }
-        let actual_scope = self.stored_dpapi_scope()?.ok_or(CoreError::NotInitialized)?;
+        let actual_scope = self
+            .stored_dpapi_scope()?
+            .ok_or(CoreError::NotInitialized)?;
         if actual_scope != expected_scope {
             return Err(CoreError::DpapiScopeMismatch {
                 expected: expected_scope.as_str().to_string(),
@@ -378,7 +384,11 @@ impl Vault {
     fn persist_brute_force_state(&self) -> CoreResult<()> {
         let mk = self.require_master_key()?;
         let json_bytes = serde_json::to_vec(&self.brute_force)?;
-        let enc = seal(mk, &json_bytes, &aad_for("vault_meta", META_KEY_BRUTE_FORCE))?;
+        let enc = seal(
+            mk,
+            &json_bytes,
+            &aad_for("vault_meta", META_KEY_BRUTE_FORCE),
+        )?;
         self.conn.execute(
             "INSERT OR REPLACE INTO vault_meta (key, value) VALUES (?1, ?2)",
             params![META_KEY_BRUTE_FORCE, enc],
@@ -392,7 +402,11 @@ impl Vault {
         guard: &BruteForceGuard,
     ) -> CoreResult<()> {
         let json_bytes = serde_json::to_vec(guard)?;
-        let enc = seal(mk, &json_bytes, &aad_for("vault_meta", META_KEY_BRUTE_FORCE))?;
+        let enc = seal(
+            mk,
+            &json_bytes,
+            &aad_for("vault_meta", META_KEY_BRUTE_FORCE),
+        )?;
         tx.execute(
             "INSERT OR REPLACE INTO vault_meta (key, value) VALUES (?1, ?2)",
             params![META_KEY_BRUTE_FORCE, enc],
@@ -489,7 +503,11 @@ impl Vault {
             active_group_ids: Vec::new(),
         };
         let profile_bytes = serde_json::to_vec(&default_profile)?;
-        let profile_enc = seal(mk, &profile_bytes, &aad_for("profiles", &default_profile.id))?;
+        let profile_enc = seal(
+            mk,
+            &profile_bytes,
+            &aad_for("profiles", &default_profile.id),
+        )?;
 
         let tx = self.conn.transaction()?;
         tx.execute(
@@ -571,8 +589,8 @@ impl Vault {
         Ok(recovery_keys)
     }
 
-    fn read_credential_blob(&self, method: AuthMethod) -> CoreResult<Option<(Vec<u8>, Option<Vec<u8>>)>> {
-        let row: Option<(Vec<u8>, Option<Vec<u8>>)> = self
+    fn read_credential_blob(&self, method: AuthMethod) -> CoreResult<Option<CredentialBlobRow>> {
+        let row: Option<CredentialBlobRow> = self
             .conn
             .query_row(
                 "SELECT phc_or_secret, metadata_enc FROM credentials WHERE method = ?1",
@@ -686,8 +704,11 @@ impl Vault {
                 let (blob, _) = self
                     .read_credential_blob(AuthMethod::Password)?
                     .ok_or(CoreError::NotInitialized)?;
-                let phc_bytes =
-                    open(mk, &blob, &aad_for("credentials", AuthMethod::Password.as_str()))?;
+                let phc_bytes = open(
+                    mk,
+                    &blob,
+                    &aad_for("credentials", AuthMethod::Password.as_str()),
+                )?;
                 let phc = std::str::from_utf8(&phc_bytes)
                     .map_err(|_| CoreError::Crypto("invalid UTF-8 password hash".into()))?;
                 verify_secret(value.as_bytes(), phc)
@@ -705,8 +726,11 @@ impl Vault {
                 let Some((blob, _)) = self.read_credential_blob(AuthMethod::Pattern)? else {
                     return Err(CoreError::NotFound("Pattern is not configured".into()));
                 };
-                let phc_bytes =
-                    open(mk, &blob, &aad_for("credentials", AuthMethod::Pattern.as_str()))?;
+                let phc_bytes = open(
+                    mk,
+                    &blob,
+                    &aad_for("credentials", AuthMethod::Pattern.as_str()),
+                )?;
                 let phc = std::str::from_utf8(&phc_bytes)
                     .map_err(|_| CoreError::Crypto("invalid UTF-8 pattern hash".into()))?;
                 match canonicalize_pattern(*grid, nodes) {
@@ -718,8 +742,11 @@ impl Vault {
                 let Some((blob, _)) = self.read_credential_blob(AuthMethod::Totp)? else {
                     return Err(CoreError::NotFound("TOTP is not configured".into()));
                 };
-                let cfg_bytes =
-                    open(mk, &blob, &aad_for("credentials", AuthMethod::Totp.as_str()))?;
+                let cfg_bytes = open(
+                    mk,
+                    &blob,
+                    &aad_for("credentials", AuthMethod::Totp.as_str()),
+                )?;
                 let cfg: TotpConfig = serde_json::from_slice(&cfg_bytes)?;
                 let unix_secs = u64::try_from(now.timestamp().max(0)).unwrap_or(0);
                 verify_totp_code_with_config(&cfg, code, unix_secs)
@@ -1031,7 +1058,11 @@ impl Vault {
         let Some((blob, _)) = self.read_credential_blob(AuthMethod::Totp)? else {
             return Ok(None);
         };
-        let bytes = open(mk, &blob, &aad_for("credentials", AuthMethod::Totp.as_str()))?;
+        let bytes = open(
+            mk,
+            &blob,
+            &aad_for("credentials", AuthMethod::Totp.as_str()),
+        )?;
         let cfg: TotpConfig = serde_json::from_slice(&bytes)?;
         Ok(Some(cfg))
     }
@@ -1675,9 +1706,9 @@ impl Vault {
 
         let mut credentials = Vec::new();
         {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT method, phc_or_secret, metadata_enc, updated_at FROM credentials")?;
+            let mut stmt = self.conn.prepare(
+                "SELECT method, phc_or_secret, metadata_enc, updated_at FROM credentials",
+            )?;
             let mut rows = stmt.query([])?;
             while let Some(row) = rows.next()? {
                 let method: String = row.get(0)?;
@@ -1805,8 +1836,8 @@ impl Vault {
             p_cost,
         };
         let kek = derive_kek(passphrase, &salt, params).map_err(|_| CoreError::BackupInvalid)?;
-        let plaintext =
-            open(&kek, &bytes[BACKUP_HEADER_LEN..], BACKUP_MAGIC).map_err(|_| CoreError::BackupInvalid)?;
+        let plaintext = open(&kek, &bytes[BACKUP_HEADER_LEN..], BACKUP_MAGIC)
+            .map_err(|_| CoreError::BackupInvalid)?;
         let payload: BackupPayload =
             serde_json::from_slice(&plaintext).map_err(|_| CoreError::BackupInvalid)?;
 
@@ -1904,7 +1935,11 @@ impl Vault {
         }
 
         for (key, val) in &payload.settings {
-            let enc = seal(&mk, &serde_json::to_vec(val)?, &aad_for("app_settings", key))?;
+            let enc = seal(
+                &mk,
+                &serde_json::to_vec(val)?,
+                &aad_for("app_settings", key),
+            )?;
             tx.execute(
                 "INSERT INTO app_settings (key, value_enc) VALUES (?1, ?2)",
                 params![key, enc],
@@ -2098,7 +2133,10 @@ mod tests {
             .expect("app exists");
         assert_eq!(loaded.exe_name, "notepad.exe");
         assert_eq!(
-            vault.stored_wrapped_master_key().expect("meta").expect("blob"),
+            vault
+                .stored_wrapped_master_key()
+                .expect("meta")
+                .expect("blob"),
             mk.as_bytes().to_vec()
         );
     }
@@ -2115,7 +2153,9 @@ mod tests {
             Err(CoreError::CannotDisableLastAuthMethod)
         ));
         // PIN and Pattern can be disabled because Password remains active
-        vault.disable_auth_method(AuthMethod::Pin).expect("disable pin");
+        vault
+            .disable_auth_method(AuthMethod::Pin)
+            .expect("disable pin");
         vault
             .disable_auth_method(AuthMethod::Pattern)
             .expect("disable pattern");
@@ -2541,10 +2581,7 @@ mod tests {
         let (vault3, _mk3, _keys3) = init_test_vault();
         vault3
             .conn
-            .execute(
-                "DELETE FROM vault_meta WHERE key = 'audit_chain_head'",
-                [],
-            )
+            .execute("DELETE FROM vault_meta WHERE key = 'audit_chain_head'", [])
             .expect("delete head anchor");
         assert!(matches!(
             vault3.verify_audit_chain(),

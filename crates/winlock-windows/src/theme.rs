@@ -21,8 +21,8 @@ use windows::Win32::System::Registry::{
 };
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_STYLE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, WS_SYSMENU,
+    GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_STYLE, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, WS_SYSMENU,
 };
 
 use crate::error::{WinError, WinResult};
@@ -140,7 +140,7 @@ fn read_hkcu_string(subkey: &str, value_name: &str) -> Option<String> {
             Some(&mut size),
         )
     };
-    if status != ERROR_SUCCESS || reg_type != REG_SZ || size < 2 || size > 65_536 {
+    if status != ERROR_SUCCESS || reg_type != REG_SZ || !(2..=65_536).contains(&size) {
         return None;
     }
 
@@ -159,8 +159,10 @@ fn read_hkcu_string(subkey: &str, value_name: &str) -> Option<String> {
         return None;
     }
     let wide: Vec<u16> = buf
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
         .take_while(|&c| c != 0)
         .collect();
     if wide.is_empty() {
@@ -233,9 +235,8 @@ pub fn set_windows_autostart_enabled(enabled: bool, exe_path: &str) -> WinResult
         let wide: Vec<u16> = cmd.encode_utf16().chain(std::iter::once(0)).collect();
         let bytes =
             unsafe { std::slice::from_raw_parts(wide.as_ptr().cast::<u8>(), wide.len() * 2) };
-        let status = unsafe {
-            RegSetValueExW(hkey, &HSTRING::from("WinLock"), 0, REG_SZ, Some(bytes))
-        };
+        let status =
+            unsafe { RegSetValueExW(hkey, &HSTRING::from("WinLock"), 0, REG_SZ, Some(bytes)) };
         if status != ERROR_SUCCESS {
             return Err(WinError::Win32(windows::core::Error::from(
                 windows::core::HRESULT::from_win32(status.0),
@@ -299,7 +300,11 @@ pub fn query_system_theme() -> WindowsSystemTheme {
 
 /// Decodes any Windows wallpaper image (JPEG `TranscodedWallpaper`, PNG, BMP, TIFF) into a
 /// compact `w x h` RGB buffer using built-in Windows `gdiplus.dll` (zero external image codecs).
-fn decode_wallpaper_thumb_gdiplus(path: &std::path::Path, w: u32, h: u32) -> Option<image::RgbImage> {
+fn decode_wallpaper_thumb_gdiplus(
+    path: &std::path::Path,
+    w: u32,
+    h: u32,
+) -> Option<image::RgbImage> {
     #[repr(C)]
     struct GdiplusStartupInput {
         gdiplus_version: u32,
@@ -470,7 +475,10 @@ fn sample_desktop_wallpaper_mica() -> Option<(u8, u8, u8, String)> {
 
     let mut png_bytes = Vec::with_capacity(4096);
     image::DynamicImage::ImageRgb8(blurred_rgb)
-        .write_to(&mut std::io::Cursor::new(&mut png_bytes), image::ImageFormat::Png)
+        .write_to(
+            &mut std::io::Cursor::new(&mut png_bytes),
+            image::ImageFormat::Png,
+        )
         .ok()?;
     let b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &png_bytes);
     let data_uri = format!("data:image/png;base64,{b64}");
@@ -772,8 +780,12 @@ fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (u8, u8, u8) {
         p
     };
 
-    let r = (hue_to_rgb(h + 1.0 / 3.0) * 255.0).round().clamp(0.0, 255.0) as u8;
+    let r = (hue_to_rgb(h + 1.0 / 3.0) * 255.0)
+        .round()
+        .clamp(0.0, 255.0) as u8;
     let g = (hue_to_rgb(h) * 255.0).round().clamp(0.0, 255.0) as u8;
-    let b = (hue_to_rgb(h - 1.0 / 3.0) * 255.0).round().clamp(0.0, 255.0) as u8;
+    let b = (hue_to_rgb(h - 1.0 / 3.0) * 255.0)
+        .round()
+        .clamp(0.0, 255.0) as u8;
     (r, g, b)
 }

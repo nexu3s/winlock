@@ -10,7 +10,7 @@ use std::time::Duration;
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient, NamedPipeServer};
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    CloseHandle, BOOL, ERROR_INSUFFICIENT_BUFFER, ERROR_PIPE_BUSY, HANDLE, HLOCAL, LocalFree,
+    CloseHandle, LocalFree, BOOL, ERROR_INSUFFICIENT_BUFFER, ERROR_PIPE_BUSY, HANDLE, HLOCAL,
 };
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -32,9 +32,7 @@ use windows::Win32::System::Threading::{
 };
 
 use crate::error::{IpcError, IpcResult};
-use crate::protocol::{
-    read_frame, write_frame, IpcEnvelope, IpcEvent, IpcRequest, IpcResponse,
-};
+use crate::protocol::{read_frame, write_frame, IpcEnvelope, IpcEvent, IpcRequest, IpcResponse};
 
 /// Default Windows Named Pipe path used by `winlock-service` and `winlock-ui`.
 pub const DEFAULT_PIPE_NAME: &str = r"\\.\pipe\winlock-ipc";
@@ -604,9 +602,7 @@ mod tests {
                                             dev_mode: true,
                                         },
                                     };
-                                    write_frame(&mut conn, &resp)
-                                        .await
-                                        .expect("write Pong");
+                                    write_frame(&mut conn, &resp).await.expect("write Pong");
                                 }
                                 IpcRequest::GetStatus => {
                                     let resp = IpcEnvelope::Response {
@@ -625,9 +621,7 @@ mod tests {
                                             repair_mode_active: false,
                                         }),
                                     };
-                                    write_frame(&mut conn, &resp)
-                                        .await
-                                        .expect("write Status");
+                                    write_frame(&mut conn, &resp).await.expect("write Status");
                                 }
                                 IpcRequest::SubscribeEvents => {
                                     let mut rx = event_tx.subscribe();

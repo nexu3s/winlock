@@ -42,9 +42,7 @@ use windows::Win32::System::Wmi::{
 };
 
 use crate::error::{WinError, WinResult};
-use crate::process::{
-    exe_name_from_path, get_process_image_path, get_process_package_family_name,
-};
+use crate::process::{exe_name_from_path, get_process_image_path, get_process_package_family_name};
 
 const ETW_SESSION_NAME: &str = "WinLockProcessMonitor";
 const KERNEL_PROCESS_PROVIDER_GUID: GUID = GUID::from_u128(0x22fb2cd6_0e7b_422b_a0c7_2fad1fd0e716);
@@ -228,7 +226,7 @@ fn to_wide_null(s: &str) -> Vec<u16> {
 
 fn build_etw_properties_buffer(wide_name: &[u16]) -> Vec<u64> {
     let struct_size = size_of::<EVENT_TRACE_PROPERTIES>();
-    let name_bytes = wide_name.len() * size_of::<u16>();
+    let name_bytes = std::mem::size_of_val(wide_name);
     let total_size = struct_size + name_bytes;
     let len_u64 = total_size.div_ceil(size_of::<u64>());
     let mut buffer = vec![0u64; len_u64];
@@ -239,7 +237,7 @@ fn build_etw_properties_buffer(wide_name: &[u16]) -> Vec<u64> {
         (*props).Wnode.BufferSize = total_size as u32;
         (*props).Wnode.Flags = WNODE_FLAG_TRACED_GUID;
         (*props).Wnode.ClientContext = 1; // QPC clock resolution
-        // Small 4 KB shared buffer (no per-CPU buffering) minimizes ETW kernel flush latency.
+                                          // Small 4 KB shared buffer (no per-CPU buffering) minimizes ETW kernel flush latency.
         (*props).BufferSize = 4;
         (*props).MinimumBuffers = 4;
         (*props).MaximumBuffers = 64;
@@ -347,13 +345,15 @@ fn start_etw_monitor(tx: mpsc::Sender<ProcessEvent>) -> WinResult<EtwMonitorPart
     let ctx_ptr = Box::into_raw(ctx);
 
     let mut logger_name_buf = wide_name.clone();
-    let mut logfile = EVENT_TRACE_LOGFILEW::default();
-    logfile.LoggerName = PWSTR(logger_name_buf.as_mut_ptr());
+    let mut logfile = EVENT_TRACE_LOGFILEW {
+        LoggerName: PWSTR(logger_name_buf.as_mut_ptr()),
+        BufferCallback: Some(etw_buffer_callback),
+        Context: ctx_ptr.cast::<c_void>(),
+        ..Default::default()
+    };
     logfile.Anonymous1.ProcessTraceMode =
         PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD;
     logfile.Anonymous2.EventRecordCallback = Some(etw_event_record_callback);
-    logfile.BufferCallback = Some(etw_buffer_callback);
-    logfile.Context = ctx_ptr.cast::<c_void>();
 
     let trace_handle = unsafe { OpenTraceW(&mut logfile) };
     if trace_handle.Value == u64::MAX || trace_handle.Value == 0 {
@@ -591,7 +591,7 @@ unsafe fn tdh_read_wstring(record: &EVENT_RECORD, prop_name: &str) -> Option<Str
 
     let mut prop_size: u32 = 0;
     let size_status = TdhGetPropertySize(record, None, &descriptors, &mut prop_size);
-    if size_status != ERROR_SUCCESS.0 || prop_size < 2 || prop_size > 65_536 {
+    if size_status != ERROR_SUCCESS.0 || !(2..=65_536).contains(&prop_size) {
         return None;
     }
 
@@ -603,8 +603,8 @@ unsafe fn tdh_read_wstring(record: &EVENT_RECORD, prop_name: &str) -> Option<Str
 
     let u16_count = buf.len() / 2;
     let mut wide_chars = Vec::with_capacity(u16_count);
-    for chunk in buf.chunks_exact(2) {
-        let code = u16::from_le_bytes([chunk[0], chunk[1]]);
+    for chunk in buf.as_chunks::<2>().0 {
+        let code = u16::from_le_bytes(*chunk);
         if code == 0 {
             break;
         }
@@ -618,7 +618,10 @@ unsafe fn tdh_read_wstring(record: &EVENT_RECORD, prop_name: &str) -> Option<Str
     }
 }
 
-fn enrich_process_info(pid: u32, fallback_path: Option<String>) -> (Option<String>, Option<String>) {
+fn enrich_process_info(
+    pid: u32,
+    fallback_path: Option<String>,
+) -> (Option<String>, Option<String>) {
     let win32_path = get_process_image_path(pid)
         .ok()
         .or_else(|| fallback_path.map(|p| normalize_nt_device_path(&p)));
@@ -756,7 +759,8 @@ fn start_fast_snapshot_monitor(
     let worker = std::thread::Builder::new()
         .name("winlock-dev-fast-snap".into())
         .spawn(move || {
-            let mut known: HashSet<u32> = snapshot_pids().into_iter().map(|(pid, _, _)| pid).collect();
+            let mut known: HashSet<u32> =
+                snapshot_pids().into_iter().map(|(pid, _, _)| pid).collect();
 
             while !thread_stop.load(Ordering::Relaxed) {
                 std::thread::sleep(Duration::from_millis(20));

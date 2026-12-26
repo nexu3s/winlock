@@ -823,16 +823,31 @@ mod tests {
 
         // Repair mode allowlist checks (including anti-rename PE OriginalFilename bypass prevention)
         let cfg = RepairModeConfig::default();
-        assert!(PolicyEvaluator::is_allowed_in_repair_mode(&cfg, "notepad.exe"));
+        assert!(PolicyEvaluator::is_allowed_in_repair_mode(
+            &cfg,
+            "notepad.exe"
+        ));
         assert!(PolicyEvaluator::is_allowed_in_repair_mode_with_identity(
             &cfg,
             "notepad.exe",
             Some("NOTEPAD.EXE.MUI")
         ));
-        assert!(!PolicyEvaluator::is_allowed_in_repair_mode(&cfg, "chrome.exe"));
-        assert!(!PolicyEvaluator::is_allowed_in_repair_mode(&cfg, "taskmgr.exe"));
-        assert!(!PolicyEvaluator::is_allowed_in_repair_mode(&cfg, "regedit.exe"));
-        assert!(!PolicyEvaluator::is_allowed_in_repair_mode(&cfg, "taskkill.exe"));
+        assert!(!PolicyEvaluator::is_allowed_in_repair_mode(
+            &cfg,
+            "chrome.exe"
+        ));
+        assert!(!PolicyEvaluator::is_allowed_in_repair_mode(
+            &cfg,
+            "taskmgr.exe"
+        ));
+        assert!(!PolicyEvaluator::is_allowed_in_repair_mode(
+            &cfg,
+            "regedit.exe"
+        ));
+        assert!(!PolicyEvaluator::is_allowed_in_repair_mode(
+            &cfg,
+            "taskkill.exe"
+        ));
         // Pentest SEC-01: cmd.exe (including CMD.EXE.MUI) or chrome.exe renamed to notepad.exe MUST be denied!
         assert!(!PolicyEvaluator::is_allowed_in_repair_mode_with_identity(
             &cfg,

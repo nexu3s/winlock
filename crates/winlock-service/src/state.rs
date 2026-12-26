@@ -9,12 +9,11 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use winlock_core::{
-    Argon2Params, AuditEntry, CoreError, CoreResult, DpapiScope, LockPolicy,
-    RepairBlockedAttempt, RepairModeConfig, RepairSessionReport, SessionStore, Vault,
+    Argon2Params, AuditEntry, CoreError, CoreResult, DpapiScope, LockPolicy, RepairBlockedAttempt,
+    RepairModeConfig, RepairSessionReport, SessionStore, Vault,
 };
 use winlock_ipc::{
-    ClientPeerInfo, IpcEvent, LockPromptPayload, RepairModeStatus, ServiceStatus,
-    StreamGuardStatus,
+    ClientPeerInfo, IpcEvent, LockPromptPayload, RepairModeStatus, ServiceStatus, StreamGuardStatus,
 };
 
 /// Default lifetime of short-lived administrative verification tokens issued by `VerifyAuth`.
@@ -160,7 +159,10 @@ impl RuntimeState {
         let protected_app_count =
             if self.vault.is_unlocked() && self.vault.is_initialized().unwrap_or(false) {
                 let apps = self.vault.list_locked_apps()?;
-                let tagged = apps.iter().filter(|a| a.enabled && a.stream_sensitive).count();
+                let tagged = apps
+                    .iter()
+                    .filter(|a| a.enabled && a.stream_sensitive)
+                    .count();
                 if tagged > 0 {
                     tagged
                 } else {
@@ -307,7 +309,10 @@ impl RuntimeState {
             let Some(peer_dir) = peer_path.parent() else {
                 return false;
             };
-            return paths_equal_windows(&peer_dir.to_string_lossy(), &service_dir.to_string_lossy());
+            return paths_equal_windows(
+                &peer_dir.to_string_lossy(),
+                &service_dir.to_string_lossy(),
+            );
         }
 
         peer_path.is_absolute()
@@ -389,7 +394,10 @@ impl RuntimeState {
     }
 
     /// Build a [`LockPromptPayload`] for a newly intercepted [`PendingChallenge`].
-    pub fn build_lock_prompt_payload(&self, challenge: &PendingChallenge) -> CoreResult<LockPromptPayload> {
+    pub fn build_lock_prompt_payload(
+        &self,
+        challenge: &PendingChallenge,
+    ) -> CoreResult<LockPromptPayload> {
         let now = Utc::now();
         let settings = self.vault.get_settings()?;
         let security_cfg = self.vault.get_security_config()?;

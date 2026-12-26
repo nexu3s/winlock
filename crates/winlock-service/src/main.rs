@@ -137,7 +137,10 @@ pub fn resolve_data_dir(dev_mode: bool, explicit: Option<&Path>) -> PathBuf {
 
 /// Open `vault.db`, verify `vault_meta["dpapi_scope"]` matches `expected_scope`, unwrap the
 /// `MasterKey` with DPAPI (`VAULT_DPAPI_ENTROPY`), and unlock the [`Vault`].
-pub fn open_and_unlock_vault(vault_path: &Path, expected_scope: DpapiScope) -> Result<Vault, String> {
+pub fn open_and_unlock_vault(
+    vault_path: &Path,
+    expected_scope: DpapiScope,
+) -> Result<Vault, String> {
     let mut vault = Vault::open_or_create(vault_path)
         .map_err(|e| format!("failed to open vault at {}: {e}", vault_path.display()))?;
 
@@ -176,8 +179,8 @@ pub fn open_and_unlock_vault(vault_path: &Path, expected_scope: DpapiScope) -> R
         unprotect_bytes(&wrapped, VAULT_DPAPI_ENTROPY)
             .map_err(|e| format!("DPAPI unprotect_bytes failed: {e}"))?,
     );
-    let master_key = MasterKey::from_bytes(&raw_key)
-        .map_err(|e| format!("invalid unwrapped MasterKey: {e}"))?;
+    let master_key =
+        MasterKey::from_bytes(&raw_key).map_err(|e| format!("invalid unwrapped MasterKey: {e}"))?;
 
     vault
         .unlock_with_master_key(master_key, expected_scope)
@@ -275,7 +278,11 @@ fn run_runtime(
         if state.vault.is_unlocked() {
             let _ = state.record_and_broadcast_audit(
                 AuditEventKind::ServiceStarted,
-                if dev_mode { "winlock-dev" } else { SERVICE_NAME },
+                if dev_mode {
+                    "winlock-dev"
+                } else {
+                    SERVICE_NAME
+                },
                 AuditOutcome::Info,
                 serde_json::json!({
                     "dev_mode": dev_mode,
@@ -318,7 +325,11 @@ fn run_runtime(
             if st.vault.is_unlocked() {
                 let _ = st.record_and_broadcast_audit(
                     AuditEventKind::ServiceStopped,
-                    if dev_mode { "winlock-dev" } else { SERVICE_NAME },
+                    if dev_mode {
+                        "winlock-dev"
+                    } else {
+                        SERVICE_NAME
+                    },
                     AuditOutcome::Info,
                     serde_json::json!({ "dev_mode": dev_mode }),
                 );
@@ -357,8 +368,8 @@ fn run_scm_service() -> Result<(), String> {
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (session_tx, session_rx) = mpsc::unbounded_channel();
 
-    let status_handle = service_control_handler::register(SERVICE_NAME, move |control_event| {
-        match control_event {
+    let status_handle =
+        service_control_handler::register(SERVICE_NAME, move |control_event| match control_event {
             ServiceControl::Stop | ServiceControl::Shutdown => {
                 let _ = shutdown_tx.send(true);
                 ServiceControlHandlerResult::NoError
@@ -377,9 +388,8 @@ fn run_scm_service() -> Result<(), String> {
             }
             ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
             _ => ServiceControlHandlerResult::NotImplemented,
-        }
-    })
-    .map_err(|e| format!("service_control_handler::register failed: {e}"))?;
+        })
+        .map_err(|e| format!("service_control_handler::register failed: {e}"))?;
 
     status_handle
         .set_service_status(ServiceStatus {
@@ -473,7 +483,8 @@ impl Drop for DevSessionWindowGuard {
 }
 
 unsafe fn send_session_event_from_hwnd(hwnd: HWND, event: SessionPowerEvent) {
-    let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const mpsc::UnboundedSender<SessionPowerEvent>;
+    let ptr =
+        GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const mpsc::UnboundedSender<SessionPowerEvent>;
     if !ptr.is_null() {
         let tx = &*ptr;
         let _ = tx.send(event);
@@ -1011,7 +1022,9 @@ mod tests {
         let mut subscriber = PipeEventSubscriber::connect(&pipe_name)
             .await
             .expect("subscribe");
-        let rpc = PipeRpcClient::connect(&pipe_name).await.expect("connect rpc");
+        let rpc = PipeRpcClient::connect(&pipe_name)
+            .await
+            .expect("connect rpc");
 
         // 1. Initialize vault (Password + PIN + Pattern)
         let admin_token = match rpc
@@ -1063,7 +1076,11 @@ mod tests {
             IpcResponse::Ok
         );
         // ConfirmTotpSetup revokes old token (SEC-05) and auto-enables require_totp_2fa!
-        match rpc.request(IpcRequest::GetSettings).await.expect("settings") {
+        match rpc
+            .request(IpcRequest::GetSettings)
+            .await
+            .expect("settings")
+        {
             IpcResponse::Settings(s) => assert!(s.global_policy.require_totp_2fa),
             other => panic!("unexpected settings: {other:?}"),
         }
@@ -1125,7 +1142,11 @@ mod tests {
         );
 
         // Verify PE SHA-256 + OriginalFilename was computed & persisted!
-        match rpc.request(IpcRequest::ListLockedApps).await.expect("list apps") {
+        match rpc
+            .request(IpcRequest::ListLockedApps)
+            .await
+            .expect("list apps")
+        {
             IpcResponse::LockedApps(apps) => {
                 assert_eq!(apps.len(), 1);
                 assert!(apps[0].sha256.as_ref().is_some_and(|h| h.len() == 64));
@@ -1151,7 +1172,10 @@ mod tests {
         .expect("expected live LockPrompt within 3s");
         let intercept_ms = t_spawn.elapsed().as_millis();
         eprintln!("LIVE INTERCEPT LATENCY ({target_name}): {intercept_ms} ms");
-        assert!(prompt.require_totp_2fa, "TOTP 2FA MUST be required automatically!");
+        assert!(
+            prompt.require_totp_2fa,
+            "TOTP 2FA MUST be required automatically!"
+        );
 
         // Step 1: Unlock with PIN -> must require Step 2 TOTP!
         match rpc
@@ -1268,7 +1292,10 @@ mod tests {
             let _ = disallowed.kill();
             let _ = disallowed.wait();
         }
-        assert!(terminated_ok, "Repair Mode must terminate disallowed process!");
+        assert!(
+            terminated_ok,
+            "Repair Mode must terminate disallowed process!"
+        );
 
         let exit_code = winlock_core::compute_totp_code(
             &secret_base32,

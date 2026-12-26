@@ -255,7 +255,13 @@ unsafe fn extract_hicon(path: &str, icon_index: i32) -> Option<IconGuard> {
     let wide = HSTRING::from(path);
 
     let mut large_icon = HICON::default();
-    let count = ExtractIconExW(PCWSTR(wide.as_ptr()), icon_index, Some(&mut large_icon), None, 1);
+    let count = ExtractIconExW(
+        PCWSTR(wide.as_ptr()),
+        icon_index,
+        Some(&mut large_icon),
+        None,
+        1,
+    );
     if count > 0 && !large_icon.is_invalid() && !large_icon.0.is_null() {
         return Some(IconGuard(large_icon));
     }
@@ -285,12 +291,12 @@ fn hicon_to_png_data_uri(hicon: HICON) -> Option<String> {
     let _color_guard = GdiObjGuard(HGDIOBJ(icon_info.hbmColor.0));
     let _mask_guard = GdiObjGuard(HGDIOBJ(icon_info.hbmMask.0));
 
-    let target_bitmap: HBITMAP = if !icon_info.hbmColor.is_invalid() && !icon_info.hbmColor.0.is_null()
-    {
-        icon_info.hbmColor
-    } else {
-        icon_info.hbmMask
-    };
+    let target_bitmap: HBITMAP =
+        if !icon_info.hbmColor.is_invalid() && !icon_info.hbmColor.0.is_null() {
+            icon_info.hbmColor
+        } else {
+            icon_info.hbmMask
+        };
     if target_bitmap.is_invalid() || target_bitmap.0.is_null() {
         return None;
     }
@@ -355,7 +361,7 @@ fn hicon_to_png_data_uri(hicon: HICON) -> Option<String> {
 
     let mut has_nonzero_alpha = false;
     let mut has_nonzero_rgb = false;
-    for chunk in pixels.chunks_exact_mut(4) {
+    for chunk in pixels.as_chunks_mut::<4>().0 {
         chunk.swap(0, 2); // BGRA -> RGBA
         if chunk[3] != 0 {
             has_nonzero_alpha = true;
@@ -365,7 +371,7 @@ fn hicon_to_png_data_uri(hicon: HICON) -> Option<String> {
         }
     }
     if !has_nonzero_alpha && has_nonzero_rgb {
-        for chunk in pixels.chunks_exact_mut(4) {
+        for chunk in pixels.as_chunks_mut::<4>().0 {
             if chunk[0] != 0 || chunk[1] != 0 || chunk[2] != 0 {
                 chunk[3] = 255;
             }
@@ -462,7 +468,14 @@ pub fn scan_win32_apps() -> WinResult<Vec<DiscoveredApp>> {
     ];
 
     for &(root, subkey, sam) in reg_sources {
-        collect_uninstall_apps(root, subkey, sam, &mut apps, &mut seen_keys, &mut icon_cache);
+        collect_uninstall_apps(
+            root,
+            subkey,
+            sam,
+            &mut apps,
+            &mut seen_keys,
+            &mut icon_cache,
+        );
     }
 
     for dir in start_menu_directories() {
@@ -579,15 +592,7 @@ fn collect_uninstall_apps(
 
 fn open_reg_key(root: HKEY, subkey: &str, sam: REG_SAM_FLAGS) -> WinResult<OwnedRegKey> {
     let mut handle = HKEY::default();
-    let status = unsafe {
-        RegOpenKeyExW(
-            root,
-            &HSTRING::from(subkey),
-            0,
-            sam,
-            &mut handle,
-        )
-    };
+    let status = unsafe { RegOpenKeyExW(root, &HSTRING::from(subkey), 0, sam, &mut handle) };
     if status == ERROR_SUCCESS {
         Ok(OwnedRegKey(handle))
     } else {
@@ -636,7 +641,7 @@ fn read_reg_string(hkey: HKEY, value_name: &str) -> Option<String> {
     if probe != ERROR_SUCCESS && probe != ERROR_MORE_DATA {
         return None;
     }
-    if (value_type != REG_SZ && value_type != REG_EXPAND_SZ) || data_len < 2 || data_len > 65_536 {
+    if (value_type != REG_SZ && value_type != REG_EXPAND_SZ) || !(2..=65_536).contains(&data_len) {
         return None;
     }
 
@@ -657,8 +662,8 @@ fn read_reg_string(hkey: HKEY, value_name: &str) -> Option<String> {
 
     let u16_len = (data_len as usize) / 2;
     let mut wide = Vec::with_capacity(u16_len);
-    for chunk in buf[..u16_len * 2].chunks_exact(2) {
-        let code = u16::from_le_bytes([chunk[0], chunk[1]]);
+    for chunk in buf[..u16_len * 2].as_chunks::<2>().0 {
+        let code = u16::from_le_bytes(*chunk);
         if code == 0 {
             break;
         }
@@ -676,9 +681,7 @@ fn read_reg_string(hkey: HKEY, value_name: &str) -> Option<String> {
 pub(crate) fn is_noise_uninstall_entry(name: &str) -> bool {
     let lower = name.trim().to_ascii_lowercase();
     let is_kb_hotfix = lower.strip_prefix("kb").is_some_and(|rest| {
-        !rest.is_empty()
-            && rest.len() >= 5
-            && rest.chars().take(5).all(|c| c.is_ascii_digit())
+        !rest.is_empty() && rest.len() >= 5 && rest.chars().take(5).all(|c| c.is_ascii_digit())
     });
     is_kb_hotfix
         || lower.contains("redistributable")
@@ -758,9 +761,8 @@ fn resolve_exe_from_uninstall_fields(
 fn prefer_main_exe_over_launcher_stub(raw_target: &str, shortcut_stem: &str) -> String {
     let target_path = Path::new(raw_target);
     let exe_lower = exe_name_from_path(raw_target);
-    let is_stub = exe_lower.contains("launcher")
-        || exe_lower == "update.exe"
-        || exe_lower == "updater.exe";
+    let is_stub =
+        exe_lower.contains("launcher") || exe_lower == "update.exe" || exe_lower == "updater.exe";
     if !is_stub {
         return raw_target.to_string();
     }
@@ -910,10 +912,7 @@ fn collect_start_menu_shortcuts(
     }
 }
 
-fn cached_icon_extract(
-    cache: &mut HashMap<String, Option<String>>,
-    path: &str,
-) -> Option<String> {
+fn cached_icon_extract(cache: &mut HashMap<String, Option<String>>, path: &str) -> Option<String> {
     let key = path.to_ascii_lowercase();
     if let Some(cached) = cache.get(&key) {
         return cached.clone();
@@ -933,7 +932,9 @@ pub fn scan_uwp_apps() -> WinResult<Vec<DiscoveredApp>> {
     let handle = std::thread::Builder::new()
         .name("winlock-uwp-scan".into())
         .spawn(scan_uwp_apps_on_mta)
-        .map_err(|err| WinError::InvalidArgument(format!("failed to spawn UWP scanner thread: {err}")))?;
+        .map_err(|err| {
+            WinError::InvalidArgument(format!("failed to spawn UWP scanner thread: {err}"))
+        })?;
 
     match handle.join() {
         Ok(res) => res,
@@ -1181,12 +1182,10 @@ fn resolve_qualified_logo_data_uri(installed_root: &str, relative_logo: &str) ->
                     && p.extension()
                         .and_then(|e| e.to_str())
                         .is_some_and(|e| e.eq_ignore_ascii_case("png"))
-                    && p.file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| {
-                            let n_lower = n.to_ascii_lowercase();
-                            n_lower.starts_with(&stem_lower) && !n_lower.contains("contrast-")
-                        })
+                    && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                        let n_lower = n.to_ascii_lowercase();
+                        n_lower.starts_with(&stem_lower) && !n_lower.contains("contrast-")
+                    })
             })
             .collect();
         fallback_files.sort();

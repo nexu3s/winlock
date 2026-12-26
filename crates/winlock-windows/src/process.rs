@@ -19,8 +19,8 @@ use windows::Win32::Storage::FileSystem::ReadFile;
 use windows::Win32::Storage::Packaging::Appx::GetPackageFamilyName;
 use windows::Win32::System::Pipes::CreatePipe;
 use windows::Win32::System::RemoteDesktop::{
-    ProcessIdToSessionId, WTSFreeMemory, WTSGetActiveConsoleSessionId,
-    WTSQuerySessionInformationW, WTSSessionInfoEx, WTSINFOEXW, WTS_CURRENT_SERVER_HANDLE,
+    ProcessIdToSessionId, WTSFreeMemory, WTSGetActiveConsoleSessionId, WTSQuerySessionInformationW,
+    WTSSessionInfoEx, WTSINFOEXW, WTS_CURRENT_SERVER_HANDLE,
 };
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::System::Threading::{
@@ -401,14 +401,14 @@ fn run_self_in_session_capture(target_session_id: u32, args: &[String]) -> WinRe
     }
     .map_err(WinError::Win32)?;
 
-    let mut sa = SECURITY_ATTRIBUTES {
+    let sa = SECURITY_ATTRIBUTES {
         nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: std::ptr::null_mut(),
         bInheritHandle: BOOL(1),
     };
     let mut read_pipe = HANDLE::default();
     let mut write_pipe = HANDLE::default();
-    unsafe { CreatePipe(&mut read_pipe, &mut write_pipe, Some(&mut sa), 4096) }
+    unsafe { CreatePipe(&mut read_pipe, &mut write_pipe, Some(&sa), 4096) }
         .map_err(WinError::Win32)?;
     let _read_guard = OwnedHandle(read_pipe);
     let mut write_guard = Some(OwnedHandle(write_pipe));

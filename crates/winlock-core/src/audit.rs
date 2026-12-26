@@ -11,8 +11,7 @@ use crate::crypto::{aad_for, open, seal, MasterKey};
 use crate::error::{CoreError, CoreResult};
 
 /// Genesis hash anchor for the first entry (`seq = 1`) in the audit chain.
-pub const GENESIS_HASH: &str =
-    "0000000000000000000000000000000000000000000000000000000000000000";
+pub const GENESIS_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 /// `vault_meta` key storing the AES-256-GCM sealed [`AuditChainHead`] anchor.
 pub const META_KEY_AUDIT_CHAIN_HEAD: &str = "audit_chain_head";
@@ -467,18 +466,16 @@ fn decode_row(master_key: &MasterKey, row: &rusqlite::Row<'_>) -> CoreResult<Aud
             reason: format!("invalid timestamp '{ts_str}': {e}"),
         })?
         .with_timezone(&Utc);
-    let event_kind = AuditEventKind::from_db_str(&event_kind_str).map_err(|e| {
-        CoreError::AuditTampered {
+    let event_kind =
+        AuditEventKind::from_db_str(&event_kind_str).map_err(|e| CoreError::AuditTampered {
             seq,
             reason: e.to_string(),
-        }
-    })?;
-    let outcome = AuditOutcome::from_db_str(&outcome_str).map_err(|e| {
-        CoreError::AuditTampered {
+        })?;
+    let outcome =
+        AuditOutcome::from_db_str(&outcome_str).map_err(|e| CoreError::AuditTampered {
             seq,
             reason: e.to_string(),
-        }
-    })?;
+        })?;
     let aad = aad_for("audit_logs", &seq.to_string());
     let details_bytes =
         open(master_key, &details_enc, &aad).map_err(|_| CoreError::AuditTampered {
@@ -552,7 +549,12 @@ pub(crate) fn query_entries(
         }
     }
 
-    if let Some(search) = query.search.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(search) = query
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         let needle = search.to_lowercase();
         all_matching.retain(|entry| {
             entry.target.to_lowercase().contains(&needle)
@@ -590,8 +592,9 @@ mod tests {
     ) -> AuditEntry {
         let timestamp = Utc::now();
         let canonical = canonicalize_json(&details);
-        let entry_hash =
-            compute_entry_hash(seq, &timestamp, prev_hash, kind, target, outcome, &canonical);
+        let entry_hash = compute_entry_hash(
+            seq, &timestamp, prev_hash, kind, target, outcome, &canonical,
+        );
         AuditEntry {
             seq,
             timestamp,

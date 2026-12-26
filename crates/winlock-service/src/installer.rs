@@ -210,7 +210,10 @@ pub fn install_service(bin_path: Option<&Path>) -> Result<(), InstallerError> {
         let _ = service.start(&[] as &[&std::ffi::OsStr]);
     }
 
-    tracing::info!(service = SERVICE_NAME, "installed, hardened, and started Windows service");
+    tracing::info!(
+        service = SERVICE_NAME,
+        "installed, hardened, and started Windows service"
+    );
     Ok(())
 }
 
@@ -221,7 +224,10 @@ pub fn uninstall_service() -> Result<(), InstallerError> {
         SERVICE_NAME,
         ServiceAccess::STOP | ServiceAccess::QUERY_STATUS | ServiceAccess::DELETE,
     ) else {
-        tracing::info!(service = SERVICE_NAME, "Windows service not installed; nothing to uninstall");
+        tracing::info!(
+            service = SERVICE_NAME,
+            "Windows service not installed; nothing to uninstall"
+        );
         return Ok(());
     };
 
@@ -429,7 +435,9 @@ mod tests {
 
     #[test]
     fn service_info_and_failure_actions_match_spec() {
-        let info = build_service_info(PathBuf::from(r"C:\Program Files\WinLock\winlock-service.exe"));
+        let info = build_service_info(PathBuf::from(
+            r"C:\Program Files\WinLock\winlock-service.exe",
+        ));
         assert_eq!(info.name, OsString::from("WinLockService"));
         assert_eq!(info.service_type, ServiceType::OWN_PROCESS);
         assert_eq!(info.start_type, ServiceStartType::AutoStart);
@@ -465,7 +473,10 @@ mod tests {
     #[test]
     fn sid_buffer_is_aligned_and_data_dir_dacl_rejects_missing_path() {
         let mut sid = SidBuffer::new_well_known(WinLocalSystemSid).expect("SYSTEM SID");
-        assert_eq!(sid.as_trustee_pwstr().0 as usize % std::mem::align_of::<u64>(), 0);
+        assert_eq!(
+            sid.as_trustee_pwstr().0 as usize % std::mem::align_of::<u64>(),
+            0
+        );
 
         let missing = PathBuf::from(r"C:\nonexistent_winlock_data_dir_12345");
         assert!(matches!(

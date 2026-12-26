@@ -76,9 +76,9 @@ impl AppState {
             Err(err) => {
                 debug!(error = %err, "IPC request failed on cached pipe; reconnecting once");
                 *guard = None;
-                let client = PipeRpcClient::connect(&self.pipe_name).await.map_err(|e| {
-                    format!("Service unavailable ({}): {e}", self.pipe_name)
-                })?;
+                let client = PipeRpcClient::connect(&self.pipe_name)
+                    .await
+                    .map_err(|e| format!("Service unavailable ({}): {e}", self.pipe_name))?;
                 let retry_res = client
                     .request(request)
                     .await
@@ -135,10 +135,7 @@ impl AppState {
     pub async fn push_lock_prompt(&self, payload: LockPromptPayload) -> (bool, usize) {
         let mut queue = self.pending_lock_prompts.write().await;
         let challenge_id = payload.challenge_id.clone();
-        if let Some(existing) = queue
-            .iter_mut()
-            .find(|p| p.challenge_id == challenge_id)
-        {
+        if let Some(existing) = queue.iter_mut().find(|p| p.challenge_id == challenge_id) {
             *existing = payload;
             let is_front = queue
                 .front()

@@ -136,7 +136,7 @@ fn read_pe_version_strings(path: &str) -> (Option<String>, Option<String>) {
     {
         let count = (trans_len as usize) / 4;
         let pairs = unsafe { std::slice::from_raw_parts(trans_ptr.cast::<u16>(), count * 2) };
-        for chunk in pairs.chunks_exact(2) {
+        for chunk in pairs.as_chunks::<2>().0 {
             lang_cp_candidates.push((chunk[0], chunk[1]));
         }
     }
