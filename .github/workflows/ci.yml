@@ -1,0 +1,65 @@
+name: WinLock CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-workspace:
+    name: Rust Format, Clippy & Tests
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run workspace tests
+        run: cargo test --workspace
+
+  desktop-ui:
+    name: Frontend & Tauri Host Check
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Tauri Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "apps/winlock-ui/src-tauri -> target"
+
+      - name: Install npm dependencies, typecheck, and build frontend
+        working-directory: apps/winlock-ui
+        run: |
+          npm install
+          npm run typecheck
+          npm run build
+
+      - name: Check Tauri Rust host
+        run: cargo check --manifest-path apps/winlock-ui/src-tauri/Cargo.toml

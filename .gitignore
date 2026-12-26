@@ -1,0 +1,55 @@
+# Rust & Cargo
+/target/
+**/target/
+Cargo.lock
+**/*.rs.bk
+*.pdb
+
+# Tauri & Installer Output
+apps/winlock-ui/src-tauri/gen/
+apps/winlock-ui/src-tauri/WixTools/
+dist-installer/
+*.msi
+*.nsis
+*.exe
+!apps/winlock-ui/src-tauri/icons/*
+
+# Node / Vite / Frontend
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# SQLite & Vault Data
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.wlbk
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Windows & Editors
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+*.swo
+*~

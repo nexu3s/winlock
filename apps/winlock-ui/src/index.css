@@ -1,0 +1,662 @@
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/inter/700.css";
+@import "@fontsource/vazirmatn/400.css";
+@import "@fontsource/vazirmatn/500.css";
+@import "@fontsource/vazirmatn/600.css";
+@import "@fontsource/vazirmatn/700.css";
+@import "tailwindcss";
+
+/*
+ * WinLock — Pure Windows 11 (WinUI 3 / Fluent 2) Design Tokens
+ * Dynamically synced to Windows DWM Mica Alt backdrop & live System AccentColor.
+ */
+
+:root {
+  --win-accent: #0067c0;
+  --win-accent-rgb: 0, 103, 192;
+  --win-wallpaper-rgb: 0, 103, 192;
+  --win-wallpaper-mica-url: none;
+  --win-accent-light-1: #1975c5;
+  --win-accent-light-2: #4cc2ff;
+  --win-accent-light-3: #99ebff;
+  --win-accent-dark-1: #005fb8;
+  --win-accent-dark-2: #003e92;
+  --win-accent-dark-3: #001a68;
+  --win-accent-fg-light: #ffffff;
+  --win-accent-fg-dark: #000000;
+
+  --text-heading: 1.25rem;
+  --text-body: 0.875rem;
+  --text-sm: 0.75rem;
+  --font-en: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+  --font-fa: "Vazirmatn", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+}
+
+/* Windows 11 Light Mode (matches Windows 11 Settings & Auto Dark Mode) */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-app: transparent;
+  --bg-fallback: #f3f3f3;
+  --bg-layer-page: rgba(255, 255, 255, 0.50);
+  --bg-surface: rgba(255, 255, 255, 0.70);
+  --bg-surface-hover: rgba(249, 249, 249, 0.86);
+  --bg-surface-pressed: rgba(249, 249, 249, 0.52);
+  --bg-surface-secondary: rgba(246, 246, 246, 0.52);
+  --bg-control: rgba(255, 255, 255, 0.72);
+  --bg-control-hover: rgba(249, 249, 249, 0.60);
+  --bg-input: rgba(255, 255, 255, 0.75);
+  --bg-input-focus: #ffffff;
+  --bg-subtle-hover: rgba(0, 0, 0, 0.0373);
+  --bg-subtle-pressed: rgba(0, 0, 0, 0.0241);
+  --bg-nav-active: rgba(0, 0, 0, 0.0373);
+  --bg-dialog: #f3f3f3;
+  --bg-dialog-body: #ffffff;
+  --bg-flyout: rgba(252, 252, 252, 0.94);
+  --bg-smoke: rgba(0, 0, 0, 0.28);
+
+  --border-subtle: rgba(0, 0, 0, 0.068);
+  --border-card: rgba(0, 0, 0, 0.068);
+  --border-strong: rgba(0, 0, 0, 0.14);
+  --border-control-bottom: rgba(0, 0, 0, 0.1622);
+  --border-divider: rgba(0, 0, 0, 0.0803);
+  --border-input-bottom: rgba(0, 0, 0, 0.4458);
+
+  --text-primary: #1a1a1a;
+  --text-muted: #5c5c5c;
+  --text-tertiary: #767676;
+
+  --accent: var(--win-accent-dark-1);
+  --accent-btn: var(--win-accent-dark-1);
+  --accent-btn-hover: var(--win-accent-dark-2);
+  --accent-text: var(--win-accent-dark-2);
+  --accent-hover: var(--win-accent-dark-2);
+  --accent-fg: var(--win-accent-fg-light);
+  --accent-tint: rgba(var(--win-accent-rgb), 0.10);
+
+  --danger: #c42b1c;
+  --danger-text: #c42b1c;
+  --danger-tint: #fde7e9;
+  --success: #0f7b0f;
+  --success-text: #0f7b0f;
+  --success-tint: #dff6dd;
+  --warning: #9d5d00;
+  --warning-text: #9d5d00;
+  --warning-tint: #fff4ce;
+  --info-badge: #666666;
+  --info-tint: rgba(246, 246, 246, 0.80);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03);
+  --shadow-flyout: 0 8px 16px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.08), 0 0 1px rgba(0, 0, 0, 0.10);
+  --shadow-dialog: 0 32px 64px rgba(0, 0, 0, 0.18), 0 2px 21px rgba(0, 0, 0, 0.12);
+}
+
+/* Windows 11 Dark Mode (authentic Fluent 2 Dark Mica tokens) */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-app: transparent;
+  --bg-fallback: #202020;
+  --bg-layer-page: rgba(255, 255, 255, 0.0326);
+  --bg-surface: rgba(255, 255, 255, 0.0512);
+  --bg-surface-hover: rgba(255, 255, 255, 0.0837);
+  --bg-surface-pressed: rgba(255, 255, 255, 0.0326);
+  --bg-surface-secondary: rgba(255, 255, 255, 0.0326);
+  --bg-control: rgba(255, 255, 255, 0.0605);
+  --bg-control-hover: rgba(255, 255, 255, 0.0837);
+  --bg-input: rgba(255, 255, 255, 0.0605);
+  --bg-input-focus: rgba(30, 30, 30, 0.78);
+  --bg-subtle-hover: rgba(255, 255, 255, 0.0605);
+  --bg-subtle-pressed: rgba(255, 255, 255, 0.0419);
+  --bg-nav-active: rgba(255, 255, 255, 0.0605);
+  --bg-dialog: #202020;
+  --bg-dialog-body: #2b2b2b;
+  --bg-flyout: rgba(44, 44, 44, 0.94);
+  --bg-smoke: rgba(0, 0, 0, 0.45);
+
+  --border-subtle: rgba(255, 255, 255, 0.075);
+  --border-card: rgba(0, 0, 0, 0.20);
+  --border-strong: rgba(255, 255, 255, 0.13);
+  --border-control-bottom: rgba(255, 255, 255, 0.075);
+  --border-divider: rgba(255, 255, 255, 0.0837);
+  --border-input-bottom: rgba(255, 255, 255, 0.5442);
+
+  --text-primary: #ffffff;
+  --text-muted: rgba(255, 255, 255, 0.80);
+  --text-tertiary: rgba(255, 255, 255, 0.56);
+
+  --accent: var(--win-accent-light-2);
+  --accent-btn: var(--win-accent-light-2);
+  --accent-btn-hover: var(--win-accent-light-1);
+  --accent-text: var(--win-accent-light-3);
+  --accent-hover: var(--win-accent-light-1);
+  --accent-fg: var(--win-accent-fg-dark);
+  --accent-tint: rgba(var(--win-accent-rgb), 0.22);
+
+  --danger: #ff99a4;
+  --danger-text: #ff99a4;
+  --danger-tint: rgba(255, 153, 164, 0.14);
+  --success: #6ccb5f;
+  --success-text: #6ccb5f;
+  --success-tint: rgba(108, 203, 95, 0.14);
+  --warning: #fce100;
+  --warning-text: #fce100;
+  --warning-tint: rgba(252, 225, 0, 0.12);
+  --info-badge: rgba(255, 255, 255, 0.68);
+  --info-tint: rgba(255, 255, 255, 0.055);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.22);
+  --shadow-flyout: 0 10px 26px rgba(0, 0, 0, 0.46), 0 2px 8px rgba(0, 0, 0, 0.28), 0 0 1px rgba(255, 255, 255, 0.08);
+  --shadow-dialog: 0 32px 64px rgba(0, 0, 0, 0.52), 0 2px 21px rgba(0, 0, 0, 0.36);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background-color: transparent;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 20px;
+  user-select: none;
+  /* Let Windows DirectWrite / ClearType render razor-sharp subpixel text without macOS grayscale blur */
+  -webkit-font-smoothing: subpixel-antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+  transition: background-color 180ms ease;
+}
+
+#root {
+  position: relative;
+  z-index: 1;
+}
+
+/* Focus-invariant Persistent Windows 11 Wallpaper Mica / Mica Alt Surface:
+   Samples the user's actual desktop wallpaper with smooth Gaussian blur and authentic Fluent 2
+   Dark/Light luminosity tint — stays 100% color-locked even when clicking the Taskbar or other windows! */
+html[data-backdrop="mica_alt"] body,
+html[data-backdrop="mica"] body {
+  background-color: var(--bg-fallback);
+}
+
+html[data-backdrop="mica_alt"] body::before,
+html[data-backdrop="mica"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: var(--win-wallpaper-mica-url);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+html[data-backdrop="mica_alt"] body::after,
+html[data-backdrop="mica"] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* Dark Mica Alt — rich wallpaper-tinted deep backdrop (pre-blurred in Rust, zero CSS filter GPU artifacts) */
+html[data-theme="dark"][data-backdrop="mica_alt"] body::before {
+  opacity: 0.42;
+}
+html[data-theme="dark"][data-backdrop="mica_alt"] body::after {
+  background: linear-gradient(
+    180deg,
+    rgba(22, 20, 24, 0.58) 0%,
+    rgba(24, 22, 26, 0.66) 100%
+  );
+}
+
+/* Dark Mica — softer subtle wallpaper tint */
+html[data-theme="dark"][data-backdrop="mica"] body::before {
+  opacity: 0.28;
+}
+html[data-theme="dark"][data-backdrop="mica"] body::after {
+  background: rgba(26, 26, 26, 0.72);
+}
+
+/* Light Mica Alt — warm wallpaper-tinted light backdrop (matches Windows 11 Settings & Auto Dark Mode) */
+html[data-theme="light"][data-backdrop="mica_alt"] body::before {
+  opacity: 0.24;
+}
+html[data-theme="light"][data-backdrop="mica_alt"] body::after {
+  background: linear-gradient(
+    180deg,
+    rgba(245, 245, 245, 0.72) 0%,
+    rgba(242, 242, 242, 0.78) 100%
+  );
+}
+
+/* Light Mica — softer light wallpaper tint */
+html[data-theme="light"][data-backdrop="mica"] body::before {
+  opacity: 0.16;
+}
+html[data-theme="light"][data-backdrop="mica"] body::after {
+  background: rgba(247, 247, 247, 0.80);
+}
+
+/* Native DWM Acrylic stays transparent so live windows behind WinLock shine through */
+html[data-backdrop="acrylic"] body,
+html[data-backdrop="acrylic"] #root {
+  background-color: transparent;
+}
+
+/* Fallback solid tint when previewing outside Tauri WebView2 */
+html[data-mica="false"],
+html[data-mica="false"] body,
+html[data-mica="false"] #root {
+  background-color: var(--bg-fallback);
+}
+
+input,
+textarea,
+code,
+pre,
+.select-text {
+  user-select: text;
+}
+
+html[lang="en"] body {
+  font-family: var(--font-en);
+}
+
+html[lang="fa"] body {
+  font-family: var(--font-fa);
+}
+
+/* Authentic WinUI 3 Typography Ramp */
+.wl-h1,
+.fluent-page-title {
+  font-size: 28px;
+  line-height: 36px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.wl-heading,
+.fluent-section-title {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.wl-body,
+.fluent-card-title {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+}
+
+.wl-sm,
+.fluent-card-desc {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Fluent 2 Motion — Graceful Windows 11 Settings deceleration curves */
+.wl-transition {
+  transition-property: transform, opacity, background-color, border-color, color, box-shadow, width;
+  transition-duration: 240ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Authentic WinUI 3 EntranceNavigationTransitionInfo (silky Windows 11 Settings page glide — demotes layer at 100% for crisp DirectWrite text) */
+@keyframes fluentPageEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(26px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fluentPageBack {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fluentFlyoutEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scaleY(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fluentDialogEnter {
+  0% {
+    opacity: 0;
+    transform: scale(0.95) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fluentLockOverlayEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(24px) scale(0.93);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fluentHaloPulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.42;
+  }
+  50% {
+    transform: scale(1.16);
+    opacity: 0.12;
+  }
+}
+
+@keyframes fluentPillEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(-50%) scaleY(0.2);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(-50%) scaleY(1);
+  }
+}
+
+.fluent-page-enter {
+  animation: fluentPageEnter 380ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.fluent-page-back {
+  animation: fluentPageBack 340ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.fluent-flyout-enter {
+  animation: fluentFlyoutEnter 280ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  transform-origin: top center;
+}
+
+.fluent-dialog-enter {
+  animation: fluentDialogEnter 300ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.fluent-lock-enter {
+  animation: fluentLockOverlayEnter 440ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.fluent-halo-pulse {
+  animation: fluentHaloPulse 2.6s ease-in-out infinite;
+}
+
+.fluent-pill-enter {
+  animation: fluentPillEnter 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: center;
+}
+
+.fluent-accordion-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 340ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.fluent-accordion-grid[data-expanded="true"] {
+  grid-template-rows: 1fr;
+}
+
+.fluent-accordion-inner {
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wl-transition,
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* WinUI 3 Surfaces & Cards */
+.wl-surface,
+.fluent-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  box-shadow: var(--shadow-card);
+}
+
+.fluent-card-interactive {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  box-shadow: var(--shadow-card);
+}
+
+.fluent-card-interactive:hover:not(:disabled) {
+  background-color: var(--bg-surface-hover);
+}
+
+.fluent-card-interactive:active:not(:disabled) {
+  background-color: var(--bg-surface-pressed);
+}
+
+/* WinUI 3 Page Canvas (subtle rounded top-start corner like Auto Dark Mode) */
+.fluent-page-layer {
+  background-color: var(--bg-layer-page);
+  border-top: 1px solid var(--border-subtle);
+  border-inline-start: 1px solid var(--border-subtle);
+  border-start-start-radius: 8px;
+}
+
+/* Authentic WinUI 3 TextBox (with bottom accent underline on focus) */
+.wl-input {
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-input-bottom);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.wl-input:hover {
+  background-color: var(--bg-surface-hover);
+}
+
+.wl-input:focus {
+  outline: none;
+  background-color: var(--bg-input-focus);
+  border-bottom: 2px solid var(--accent);
+}
+
+select.wl-input option,
+select.wl-input optgroup {
+  background-color: var(--bg-dialog-body);
+  color: var(--text-primary);
+}
+
+/* Authentic WinUI 3 Pill Search Box (like Windows 11 Settings "Find a setting") */
+.fluent-search-pill {
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-input-bottom);
+  border-radius: 9999px;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.fluent-search-pill:hover {
+  background-color: var(--bg-surface-hover);
+}
+
+.fluent-search-pill:focus-within {
+  background-color: var(--bg-input-focus);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* Authentic WinUI 3 Buttons — consistent height, radius, padding, and alignment */
+.wl-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 32px;
+  background-color: var(--accent-btn);
+  color: var(--accent-fg);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom-color: rgba(0, 0, 0, 0.28);
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.wl-btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-btn-hover);
+}
+
+.wl-btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.wl-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 32px;
+  background-color: var(--bg-control);
+  border: 1px solid var(--border-subtle);
+  border-bottom-color: var(--border-control-bottom);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.wl-btn-secondary:hover:not(:disabled) {
+  background-color: var(--bg-control-hover);
+}
+
+.wl-btn-secondary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.wl-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 32px;
+  background-color: var(--danger-tint);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: 4px;
+  color: var(--danger-text);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.wl-btn-danger:hover:not(:disabled) {
+  background-color: var(--danger);
+  color: #ffffff;
+}
+
+/* Uniform widths for stacked SettingsCard / SettingsExpander action buttons */
+.wl-card-action-btn {
+  min-width: 176px;
+  height: 32px;
+  padding-inline: 14px;
+}
+
+.wl-card-action-btn-sm {
+  min-width: 112px;
+  height: 32px;
+  padding-inline: 12px;
+}
+
+/* Windows 11 Caption Buttons */
+.win-caption-btn {
+  width: 46px;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-primary);
+  background: transparent;
+  transition: background-color 100ms ease, color 100ms ease;
+}
+
+.win-caption-btn:hover {
+  background-color: var(--bg-subtle-hover);
+}
+
+.win-caption-btn:active {
+  background-color: var(--bg-subtle-pressed);
+}
+
+.win-caption-close:hover {
+  background-color: #c42b1c !important;
+  color: #ffffff !important;
+}
+
+.win-caption-close:active {
+  background-color: rgba(196, 43, 28, 0.85) !important;
+  color: #ffffff !important;
+}
+
+/* Thin Windows 11 Overlay Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.32);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 128, 0.55);
+}

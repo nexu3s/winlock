@@ -1,0 +1,39 @@
+[workspace]
+
+[package]
+name = "winlock-ui-tauri"
+version = "1.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Tauri v2 desktop host for WinLock."
+
+[lib]
+name = "winlock_ui_tauri_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "winlock-ui"
+path = "src/main.rs"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+winlock-core = { path = "../../../crates/winlock-core" }
+winlock-ipc = { path = "../../../crates/winlock-ipc" }
+winlock-windows = { path = "../../../crates/winlock-windows" }
+tokio = { version = "1", features = ["sync", "rt-multi-thread", "time", "macros"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+uuid = { version = "1", features = ["v4"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+raw-window-handle = "0.6"
