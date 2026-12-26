@@ -89,6 +89,43 @@ pub fn inspect_pe_identity(path: &str) -> PeIdentity {
     identity
 }
 
+/// Fast PE VersionInfo-only inspection (`OriginalFilename` / `ProductName`) without computing
+/// a full-file SHA-256 hash. Used when scanning all currently running processes to avoid
+/// hashing hundreds of megabytes of unrelated executables synchronously.
+#[must_use]
+pub fn inspect_pe_version_only(path: &str) -> PeIdentity {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return PeIdentity::default();
+    }
+    let p = Path::new(trimmed);
+    let Ok(meta) = std::fs::metadata(p) else {
+        return PeIdentity::default();
+    };
+    if !meta.is_file() {
+        return PeIdentity::default();
+    }
+    let size = meta.len();
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let key: CacheKey = (trimmed.to_ascii_lowercase(), size, mtime);
+    if let Ok(cache) = identity_cache().lock() {
+        if let Some(cached) = cache.get(&key) {
+            return cached.clone();
+        }
+    }
+    let (original_filename, product_name) = read_pe_version_strings(trimmed);
+    PeIdentity {
+        sha256: None,
+        original_filename,
+        product_name,
+    }
+}
+
 fn compute_file_sha256(path: &Path) -> Option<String> {
     let mut file = File::open(path).ok()?;
     let mut hasher = Sha256::new();

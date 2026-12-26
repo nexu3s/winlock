@@ -8,7 +8,7 @@ use std::path::Path;
 use windows::core::{HRESULT, PWSTR};
 use windows::Win32::Foundation::{
     CloseHandle, SetHandleInformation, BOOL, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HANDLE,
-    HANDLE_FLAG_INHERIT, HWND, LPARAM, NTSTATUS, WIN32_ERROR,
+    HANDLE_FLAG_INHERIT, HWND, LPARAM, NTSTATUS, WAIT_OBJECT_0, WIN32_ERROR,
 };
 use windows::Win32::Security::{
     DuplicateTokenEx, SecurityIdentification, SetTokenInformation, TokenPrimary, TokenSessionId,
@@ -32,7 +32,7 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GetClassNameW, GetWindowThreadProcessId, IsIconic, IsWindow,
-    IsWindowVisible, ShowWindow, SW_HIDE, SW_SHOW,
+    IsWindowVisible, ShowWindowAsync, SW_HIDE, SW_SHOW,
 };
 
 use crate::error::{WinError, WinResult};
@@ -254,7 +254,8 @@ struct HideWindowState {
 unsafe extern "system" fn enum_hide_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let state = &mut *(lparam.0 as *mut HideWindowState);
     if IsWindowVisible(hwnd).as_bool() && window_belongs_to_pid(hwnd, state.target_pid) {
-        let _ = ShowWindow(hwnd, SW_HIDE);
+        // Use asynchronous ShowWindowAsync so hiding a suspended or busy window NEVER deadlocks.
+        let _ = ShowWindowAsync(hwnd, SW_HIDE);
         state.hidden_hwnds.push(hwnd.0 as isize);
     }
     BOOL(1)
@@ -290,7 +291,7 @@ pub fn restore_process_windows(hwnds: &[isize]) {
         let hwnd = HWND(raw_hwnd as *mut c_void);
         unsafe {
             if IsWindow(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, SW_SHOW);
+                let _ = ShowWindowAsync(hwnd, SW_SHOW);
             }
         }
     }
@@ -455,8 +456,16 @@ fn run_self_in_session_capture(target_session_id: u32, args: &[String]) -> WinRe
     // Close our copy of the write end so ReadFile hits EOF when the child exits.
     drop(write_guard.take());
 
-    unsafe {
-        let _ = WaitForSingleObject(pi.hProcess, 1_500);
+    let wait_res = unsafe { WaitForSingleObject(pi.hProcess, 1_500) };
+    if wait_res != WAIT_OBJECT_0 {
+        // Never leave a timed-out helper holding the pipe write handle open (which would block ReadFile forever).
+        unsafe {
+            let _ = TerminateProcess(pi.hProcess, 1);
+            let _ = WaitForSingleObject(pi.hProcess, 250);
+        }
+        return Err(WinError::InvalidArgument(
+            "session helper timed out and was terminated".into(),
+        ));
     }
 
     let mut output = Vec::new();

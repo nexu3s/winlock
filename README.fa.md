@@ -27,7 +27,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/nexu3s/winlock/releases/latest"><strong>دانلود نسخه v1.0.0</strong></a> ·
+  <a href="https://github.com/nexu3s/winlock/releases/latest"><strong>دانلود نسخه v1.0.1</strong></a> ·
   <a href="#تصاویر-محیط-نرم‌افزار">تصاویر برنامه</a> ·
   <a href="#امکانات-کلیدی">امکانات</a> ·
   <a href="#معماری-و-امنیت">معماری و امنیت</a> ·
@@ -123,8 +123,8 @@
 
 | معماری سیستم | فایل نصبی | سیستم‌های پشتیبانی‌شده |
 | :--- | :--- | :--- |
-| **x64 (۶۴ بیتی)** | `WinLock-Setup-1.0.0-x64.exe` | ویندوز ۱۰ (2004 به بعد) و ویندوز ۱۱ (Intel / AMD) |
-| **ARM64** | `WinLock-Setup-1.0.0-arm64.exe` | لپ‌تاپ‌های Snapdragon / ویندوز ۱۱ نسخه ARM *(ساخت خودکار در CI)* |
+| **x64 (۶۴ بیتی)** | `WinLock-Setup-1.0.1-x64.exe` | ویندوز ۱۰ (2004 به بعد) و ویندوز ۱۱ (Intel / AMD) |
+| **ARM64** | `WinLock-Setup-1.0.1-arm64.exe` | لپ‌تاپ‌های Snapdragon / ویندوز ۱۱ نسخه ARM *(ساخت خودکار در CI)* |
 
 ۱. فایل نصبی مناسب سیستم خود را دانلود کرده (و در صورت تمایل هش آن را با `SHA256SUMS.txt` تطبیق دهید).  
 ۲. فایل را اجرا و دسترسی UAC را تایید کنید؛ WinLock در مسیر `C:\Program Files\WinLock\` نصب شده، سرویس `WinLockService` را فعال می‌کند و ویزارد راه‌اندازی اولیه را باز می‌کند.  

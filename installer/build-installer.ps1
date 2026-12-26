@@ -40,10 +40,11 @@ Write-Host "[3/4] Building winlock-ui (Release, embedded assets & icon)..." -For
 cmd /c "call `"$Vcvars`" >nul && `"$Cargo`" build --offline --release --manifest-path `"$Root\apps\winlock-ui\src-tauri\Cargo.toml`""
 if ($LASTEXITCODE -ne 0) { throw "winlock-ui release build failed" }
 
-Write-Host "[4/4] Compiling Inno Setup installer (WinLock-Setup-1.0.0-x64.exe)..." -ForegroundColor Cyan
+Write-Host "[4/4] Compiling Inno Setup installer..." -ForegroundColor Cyan
 & $Iscc $IssFile
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed" }
 
-$OutExe = Join-Path $Root 'dist-installer\WinLock-Setup-1.0.0-x64.exe'
-$SizeMb = [Math]::Round((Get-Item $OutExe).Length / 1MB, 2)
-Write-Host "SUCCESS: Built $OutExe ($SizeMb MB)" -ForegroundColor Green
+$OutExe = Get-ChildItem (Join-Path $Root 'dist-installer\WinLock-Setup-*-x64.exe') | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not $OutExe) { throw "Built installer not found in dist-installer" }
+$SizeMb = [Math]::Round($OutExe.Length / 1MB, 2)
+Write-Host "SUCCESS: Built $($OutExe.FullName) ($SizeMb MB)" -ForegroundColor Green

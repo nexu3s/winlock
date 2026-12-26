@@ -2,6 +2,19 @@
 
 All notable changes to **WinLock** are documented in this file.
 
+## [1.0.1] — Hotfix: Instant Already-Running Locking & Embedded Windows Icon
+
+### Fixed
+- **Eliminated 30s+ freeze when locking already-running / System-Tray apps (e.g., Auto Dark Mode):**
+  - `park_running_instances_for_app` now matches running processes instantly without SHA-256 hashing unrelated processes on disk (uses fast PE VersionInfo checks and only computes SHA-256 when file size matches).
+  - Moved `inspect_pe_identity` off the async Tokio executor via `spawn_blocking`.
+  - Switched window hide/restore calls from synchronous `ShowWindow` to asynchronous `ShowWindowAsync`, hide windows *before* `NtSuspendProcess`, and force-terminate timed-out cross-session helper processes so `ReadFile` can never block.
+  - Added graceful `resume_all_on_shutdown()` when `WinLockService` stops/upgrades so parked processes are never stranded suspended.
+  - Added per-app in-flight click guard in `AppsManager` and increased Windows Hello first-paint settle delay in `AppLockGate` to prevent WebView2 D3D11 startup race conditions.
+- **Fixed stale icon on Windows Desktop & Start Menu shortcuts:**
+  - Added explicit `cargo:rerun-if-changed=icons/icon.ico` directives in `apps/winlock-ui/src-tauri/build.rs` so `winlock-ui.exe` always embeds the new **Window-Core Seal** `.ico` resource.
+  - Added `SHChangeNotify(SHCNE_ASSOCCHANGED)` + `ie4uinit.exe -show` in Inno Setup `CurStepChanged(ssPostInstall)` and clean `/IM` -> `/F /T` pre-upgrade shutdown so Windows Explorer immediately refreshes shortcut icons.
+
 ## [1.0.0] — Initial Public Release
 
 ### Added

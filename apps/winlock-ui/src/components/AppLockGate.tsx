@@ -285,9 +285,10 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({
       return;
     }
     autoHelloTriggerRef.current = triggerKey;
+    // Allow WebView2 D3D11/Graphite first-paint to settle before presenting the native Windows Hello modal.
     const timer = window.setTimeout(() => {
       void handleWindowsHello();
-    }, 320);
+    }, 650);
     return () => window.clearTimeout(timer);
   }, [
     activeMethod,

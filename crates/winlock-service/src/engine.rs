@@ -22,10 +22,10 @@ use winlock_ipc::{
 };
 use winlock_windows::{
     exe_name_from_path, get_user_idle_duration_secs, hide_process_windows_cross_session,
-    inspect_pe_identity, is_process_minimized_cross_session, list_running_processes, protect_bytes,
-    restore_process_windows_cross_session, restore_windows_toasts, resume_process,
-    set_windows_toasts_suppressed, suspend_process, terminate_process, ProcessEvent,
-    RunningProcess, WinResult,
+    inspect_pe_identity, inspect_pe_version_only, is_process_minimized_cross_session,
+    list_running_processes, protect_bytes, restore_process_windows_cross_session,
+    restore_windows_toasts, resume_process, set_windows_toasts_suppressed, suspend_process,
+    terminate_process, ProcessEvent, RunningProcess, WinResult,
 };
 
 use crate::state::{
@@ -1258,6 +1258,12 @@ impl ServiceEngine {
             (app, st.dev_mode, st.service_exe_dir.clone())
         };
 
+        let target_file_size = app
+            .exe_path
+            .as_deref()
+            .and_then(|p| std::fs::metadata(p).ok())
+            .map(|m| m.len());
+
         let mut matched_pids = Vec::new();
         for proc in running {
             if is_excluded_process_with_path(
@@ -1281,19 +1287,34 @@ impl ServiceEngine {
             } else if app.kind == winlock_core::AppKind::Win32
                 && (app.sha256.is_some() || app.pe_original_filename.is_some())
             {
-                let pe = proc
-                    .exe_path
-                    .as_deref()
-                    .map(inspect_pe_identity)
-                    .unwrap_or_default();
-                PolicyEvaluator::matches_process_with_identity(
-                    &app,
-                    &proc.name,
-                    proc.exe_path.as_deref(),
-                    proc.package_family_name.as_deref(),
-                    pe.sha256.as_deref(),
-                    pe.original_filename.as_deref(),
-                )
+                if let Some(path) = proc.exe_path.as_deref() {
+                    let lower_path = path.to_ascii_lowercase();
+                    if lower_path.starts_with(r"c:\windows\") {
+                        false
+                    } else {
+                        // Fast metadata-only check first; only compute SHA-256 when byte length matches
+                        // the locked executable (prevents hashing hundreds of MBs of unrelated processes).
+                        let size_matches = target_file_size.is_some()
+                            && std::fs::metadata(path).ok().map(|m| m.len()) == target_file_size;
+                        let pe = if size_matches {
+                            inspect_pe_identity(path)
+                        } else if app.pe_original_filename.is_some() {
+                            inspect_pe_version_only(path)
+                        } else {
+                            Default::default()
+                        };
+                        PolicyEvaluator::matches_process_with_identity(
+                            &app,
+                            &proc.name,
+                            Some(path),
+                            proc.package_family_name.as_deref(),
+                            pe.sha256.as_deref(),
+                            pe.original_filename.as_deref(),
+                        )
+                    }
+                } else {
+                    false
+                }
             } else {
                 false
             };
@@ -1310,13 +1331,17 @@ impl ServiceEngine {
         let mut newly_suspended = Vec::new();
         let mut newly_hidden = Vec::new();
         for pid in matched_pids {
+            // Hide windows BEFORE suspending so Win32 removes them cleanly without touching a frozen thread.
+            let hidden = self.proc_ctrl.hide_windows(pid);
             if self.proc_ctrl.suspend(pid).is_ok() {
                 newly_suspended.push(pid);
-                for h in self.proc_ctrl.hide_windows(pid) {
+                for h in hidden {
                     if !newly_hidden.contains(&h) {
                         newly_hidden.push(h);
                     }
                 }
+            } else if !hidden.is_empty() {
+                self.proc_ctrl.restore_windows(&hidden);
             }
         }
 
@@ -1383,6 +1408,26 @@ impl ServiceEngine {
         }
     }
 
+    /// Gracefully resume & restore all parked apps and pending lock challenges before service stop
+    /// so stopping or upgrading WinLockService never strands user processes in a suspended state.
+    pub async fn resume_all_on_shutdown(self: &Arc<Self>) {
+        self.unpark_all_instances().await;
+        let pending: Vec<(Vec<u32>, Vec<isize>)> = {
+            let mut st = self.state.lock().await;
+            st.app_to_challenge.clear();
+            st.pending_challenges
+                .drain()
+                .map(|(_, ch)| (ch.pids, ch.hidden_hwnds))
+                .collect()
+        };
+        for (pids, hwnds) in pending {
+            for pid in pids {
+                let _ = self.proc_ctrl.resume(pid);
+            }
+            self.proc_ctrl.restore_windows(&hwnds);
+        }
+    }
+
     /// Actively suspend, hide windows, and emit `LockPrompt` (with orphan-safety) for any
     /// currently tracked running PIDs belonging to `app_ids` invalidated by auto-relock.
     async fn lock_tracked_pids_for_apps(self: &Arc<Self>, app_ids: &[String], trigger: &str) {
@@ -1442,14 +1487,18 @@ impl ServiceEngine {
                     if is_excluded_process(pid, &app.exe_name, current_pid) {
                         continue;
                     }
+                    let hidden = self.proc_ctrl.hide_windows(pid);
                     if self.proc_ctrl.suspend(pid).is_ok() {
                         suspended_pids.push(pid);
-                        for h in self.proc_ctrl.hide_windows(pid) {
+                        for h in hidden {
                             if !hidden_hwnds.contains(&h) {
                                 hidden_hwnds.push(h);
                             }
                         }
                     } else {
+                        if !hidden.is_empty() {
+                            self.proc_ctrl.restore_windows(&hidden);
+                        }
                         st.untrack_stopped_pid(pid);
                     }
                 }
@@ -1649,12 +1698,14 @@ impl ServiceEngine {
                 }
             }
             IpcRequest::UpsertLockedApp { auth, mut app } => {
-                // Enrich Win32 app with SHA-256 + PE OriginalFilename anti-rename fingerprint.
+                // Enrich Win32 app with SHA-256 + PE OriginalFilename anti-rename fingerprint off the async executor.
                 if app.kind == winlock_core::AppKind::Win32
                     && (app.sha256.is_none() || app.pe_original_filename.is_none())
                 {
-                    if let Some(path) = app.exe_path.as_deref() {
-                        let pe = inspect_pe_identity(path);
+                    if let Some(path) = app.exe_path.clone() {
+                        let pe = tokio::task::spawn_blocking(move || inspect_pe_identity(&path))
+                            .await
+                            .unwrap_or_default();
                         if app.sha256.is_none() {
                             app.sha256 = pe.sha256;
                         }

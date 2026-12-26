@@ -66,6 +66,7 @@ export const AppsManager: React.FC = () => {
   const [uwpApps, setUwpApps] = useState<DiscoveredApp[]>([]);
   const [runningApps, setRunningApps] = useState<RunningProcess[]>([]);
   const [scanning, setScanning] = useState(false);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [dragHover, setDragHover] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -213,6 +214,9 @@ export const AppsManager: React.FC = () => {
   };
 
   const handleLockDiscovered = async (item: DiscoveredApp) => {
+    const opKey = `disc:${item.id}`;
+    if (busyKey === opKey) return;
+    setBusyKey(opKey);
     setError(null);
     try {
       const resolvedId =
@@ -239,10 +243,15 @@ export const AppsManager: React.FC = () => {
       if (!(err instanceof AuthCancelledError)) {
         setError(err instanceof Error ? err.message : String(err));
       }
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const handleLockRunning = async (proc: RunningProcess) => {
+    const opKey = `run:${proc.pid}`;
+    if (busyKey === opKey) return;
+    setBusyKey(opKey);
     setError(null);
     try {
       const isUwp = Boolean(proc.package_family_name);
@@ -268,10 +277,15 @@ export const AppsManager: React.FC = () => {
       if (!(err instanceof AuthCancelledError)) {
         setError(err instanceof Error ? err.message : String(err));
       }
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const handleToggleAppEnabled = async (app: LockedApp) => {
+    const opKey = `toggle:${app.id}`;
+    if (busyKey === opKey) return;
+    setBusyKey(opKey);
     try {
       await withAdminAuth((auth) =>
         tauriApi.upsertLockedApp(auth, { ...app, enabled: !app.enabled })
@@ -281,6 +295,8 @@ export const AppsManager: React.FC = () => {
       if (!(err instanceof AuthCancelledError)) {
         setError(err instanceof Error ? err.message : String(err));
       }
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -718,7 +734,7 @@ export const AppsManager: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  disabled={isLocked}
+                  disabled={isLocked || busyKey === `disc:${item.id}`}
                   onClick={() => void handleLockDiscovered(item)}
                   className="wl-transition wl-btn-primary wl-card-action-btn-sm shrink-0 cursor-pointer"
                 >
@@ -773,7 +789,7 @@ export const AppsManager: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  disabled={isLocked}
+                  disabled={isLocked || busyKey === `run:${proc.pid}`}
                   onClick={() => void handleLockRunning(proc)}
                   className="wl-transition wl-btn-primary wl-card-action-btn-sm shrink-0 cursor-pointer"
                 >

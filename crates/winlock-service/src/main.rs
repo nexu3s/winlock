@@ -320,6 +320,10 @@ fn run_runtime(
 
         let (pipe_res, ()) = tokio::join!(pipe_fut, bg_fut);
 
+        // Resume & restore any suspended/parked user processes before exiting so stopping or
+        // upgrading WinLockService never leaves applications frozen in memory.
+        engine.resume_all_on_shutdown().await;
+
         {
             let mut st = engine.state.lock().await;
             if st.vault.is_unlocked() {

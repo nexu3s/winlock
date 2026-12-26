@@ -32,7 +32,7 @@ pub use monitor::{
     start_process_monitor, start_process_monitor_with_capacity, MonitorBackend, ProcessEvent,
     ProcessMonitorHandle,
 };
-pub use pe_identity::{inspect_pe_identity, PeIdentity};
+pub use pe_identity::{inspect_pe_identity, inspect_pe_version_only, PeIdentity};
 pub use process::{
     exe_name_from_path, get_process_image_path, get_process_package_family_name,
     get_process_session_id, get_user_idle_duration_secs, hide_process_windows,

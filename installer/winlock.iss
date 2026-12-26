@@ -3,7 +3,7 @@
 ; and winlock-ui.exe (Native Windows 11 WinUI 3 / Mica Alt Desktop App).
 
 #define MyAppName "WinLock"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.1"
 #define MyAppPublisher "WinLock (nexu3s)"
 #define MyAppURL "https://github.com/nexu3s/winlock"
 #ifndef MyArch
@@ -77,14 +77,32 @@ Filename: "taskkill.exe"; Parameters: "/F /IM {#MyAppExeName}"; Flags: runhidden
 Filename: "{app}\{#MyServiceExeName}"; Parameters: "--uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "UninstallWinLockService"
 
 [Code]
+procedure SHChangeNotify(wEventId: Integer; uFlags: Cardinal; dwItem1: Integer; dwItem2: Integer);
+  external 'SHChangeNotify@shell32.dll stdcall';
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
 begin
   Result := '';
-  // Cleanly close any running WinLock UI or previous WinLockService / --dev instance before upgrading binaries
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM winlock-ui.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  // Attempt graceful close first so WebView2 flushes cleanly, then force-terminate the process tree if still alive
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM winlock-ui.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(350);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM winlock-ui.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec(ExpandConstant('{sys}\sc.exe'), 'stop WinLockService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(500);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM winlock-service.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  Sleep(600);
+  Sleep(400);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ResultCode: Integer;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    // Flush Windows Shell icon cache so Desktop / Start Menu shortcuts immediately show the updated WinLock icon
+    SHChangeNotify($08000000, $0000, 0, 0);
+    Exec(ExpandConstant('{sys}\ie4uinit.exe'), '-show', '', SW_HIDE, ewNoWait, ResultCode);
+  end;
 end;
