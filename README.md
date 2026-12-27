@@ -54,8 +54,8 @@ Most Windows app lockers either rely on sluggish polling loops that expose your 
 <table>
   <tr>
     <td width="50%">
-      <strong>Self-Locking App Gate (Windows Hello Default)</strong><br />
-      <img src="docs/screenshots/lock-gate-dark.png" alt="WinLock Self-Locking App Gate" />
+      <strong>Sub-15ms App Lock Overlay (Windows Hello Default)</strong><br />
+      <img src="docs/screenshots/lock-overlay-dark.png" alt="WinLock Sub-15ms App Lock Overlay" />
     </td>
     <td width="50%">
       <strong>Stream Guard &amp; Panic Veil (<code>Ctrl+Shift+H</code>)</strong><br />
@@ -68,8 +68,8 @@ Most Windows app lockers either rely on sluggish polling loops that expose your 
       <img src="docs/screenshots/repair-mode-dark.png" alt="WinLock Repair and Guest Mode" />
     </td>
     <td width="50%">
-      <strong>Multi-Factor Security (Hello, PIN, Pattern, TOTP 2FA)</strong><br />
-      <img src="docs/screenshots/security-dark.png" alt="WinLock Security Settings" />
+      <strong>Self-Locking App Gate (Windows Hello Default)</strong><br />
+      <img src="docs/screenshots/lock-gate-dark.png" alt="WinLock Self-Locking App Gate" />
     </td>
   </tr>
   <tr>

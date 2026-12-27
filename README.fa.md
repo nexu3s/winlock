@@ -56,12 +56,12 @@
 <table>
   <tr>
     <td width="50%" align="center">
-      <strong>داشبورد اصلی در حالت تیره ویندوز ۱۱ (Mica)</strong><br />
-      <img src="docs/screenshots/home-dark.png" alt="داشبورد WinLock حالت تیره" />
+      <strong>صفحه قفل آنی برنامه‌ها (پیش‌فرض Windows Hello)</strong><br />
+      <img src="docs/screenshots/lock-overlay-dark.png" alt="صفحه قفل آنی برنامه‌ها در WinLock" />
     </td>
     <td width="50%" align="center">
-      <strong>قفل ورودی خود WinLock (پیش‌فرض Windows Hello)</strong><br />
-      <img src="docs/screenshots/lock-gate-dark.png" alt="صفحه قفل WinLock" />
+      <strong>داشبورد اصلی در حالت تیره ویندوز ۱۱ (Mica)</strong><br />
+      <img src="docs/screenshots/home-dark.png" alt="داشبورد WinLock حالت تیره" />
     </td>
   </tr>
   <tr>
