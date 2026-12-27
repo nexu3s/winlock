@@ -2,6 +2,7 @@ pub mod commands;
 pub mod ipc_client;
 pub mod overlay;
 pub mod tray;
+pub mod updater;
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -49,6 +50,12 @@ pub fn apply_backdrop_for_app(app: &tauri::AppHandle, is_dark: bool, backdrop: W
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+impl Default for ThemeControllerState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 pub fn run() {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
@@ -241,6 +248,8 @@ pub fn run() {
             commands::set_close_to_tray,
             commands::is_main_window_visible,
             commands::check_github_updates,
+            commands::download_and_install_update,
+            commands::open_external_url,
             commands::export_audit_logs_csv,
         ])
         .run(tauri::generate_context!())

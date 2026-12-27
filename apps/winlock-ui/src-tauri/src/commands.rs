@@ -1075,230 +1075,59 @@ pub fn is_main_window_visible(state: State<'_, Arc<AppState>>) -> bool {
     state.main_window_visible.load(Ordering::SeqCst)
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct UpdateCheckResult {
-    pub status: String, // "up_to_date" | "update_available" | "offline"
-    pub current_version: String,
-    pub latest_version: Option<String>,
-    pub release_url: Option<String>,
-    pub detail: Option<String>,
-}
-
-fn parse_semver_tuple(raw: &str) -> Option<(u32, u32, u32)> {
-    let clean = raw.trim().trim_start_matches(['v', 'V']);
-    let core = clean.split('-').next().unwrap_or(clean);
-    let mut parts = core.split('.');
-    let major = parts.next()?.parse().ok()?;
-    let minor = parts.next().unwrap_or("0").parse().ok()?;
-    let patch = parts.next().unwrap_or("0").parse().ok()?;
-    Some((major, minor, patch))
-}
-
-fn fetch_github_latest_release_winhttp() -> Result<String, String> {
-    use std::ffi::c_void;
-
-    #[link(name = "winhttp")]
-    extern "system" {
-        fn WinHttpOpen(
-            agent: *const u16,
-            access_type: u32,
-            proxy: *const u16,
-            proxy_bypass: *const u16,
-            flags: u32,
-        ) -> *mut c_void;
-        fn WinHttpConnect(
-            session: *mut c_void,
-            server_name: *const u16,
-            server_port: u16,
-            reserved: u32,
-        ) -> *mut c_void;
-        fn WinHttpOpenRequest(
-            connect: *mut c_void,
-            verb: *const u16,
-            object_name: *const u16,
-            version: *const u16,
-            referrer: *const u16,
-            accept_types: *const *const u16,
-            flags: u32,
-        ) -> *mut c_void;
-        fn WinHttpAddRequestHeaders(
-            request: *mut c_void,
-            headers: *const u16,
-            headers_length: u32,
-            modifiers: u32,
-        ) -> i32;
-        fn WinHttpSetTimeouts(
-            handle: *mut c_void,
-            resolve_ms: i32,
-            connect_ms: i32,
-            send_ms: i32,
-            receive_ms: i32,
-        ) -> i32;
-        fn WinHttpSendRequest(
-            request: *mut c_void,
-            headers: *const u16,
-            headers_length: u32,
-            optional: *mut c_void,
-            optional_length: u32,
-            total_length: u32,
-            context: usize,
-        ) -> i32;
-        fn WinHttpReceiveResponse(request: *mut c_void, reserved: *mut c_void) -> i32;
-        fn WinHttpQueryDataAvailable(request: *mut c_void, available: *mut u32) -> i32;
-        fn WinHttpReadData(
-            request: *mut c_void,
-            buffer: *mut u8,
-            to_read: u32,
-            read: *mut u32,
-        ) -> i32;
-        fn WinHttpCloseHandle(handle: *mut c_void) -> i32;
-    }
-
-    const WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY: u32 = 4;
-    const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
-    const WINHTTP_ADDREQ_FLAG_ADD: u32 = 0x2000_0000;
-    const INTERNET_DEFAULT_HTTPS_PORT: u16 = 443;
-
-    let to_wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
-
-    let agent = to_wide("WinLock-Desktop/1.0");
-    let host = to_wide("api.github.com");
-    let verb = to_wide("GET");
-    let path = to_wide("/repos/nexu3s/winlock/releases/latest");
-    let hdrs = to_wide("Accept: application/vnd.github+json\r\n");
-
-    unsafe {
-        let session = WinHttpOpen(
-            agent.as_ptr(),
-            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-            std::ptr::null(),
-            std::ptr::null(),
-            0,
-        );
-        if session.is_null() {
-            return Err("WinHttpOpen failed".into());
-        }
-        let _ = WinHttpSetTimeouts(session, 4000, 4000, 4000, 5000);
-
-        let connect = WinHttpConnect(session, host.as_ptr(), INTERNET_DEFAULT_HTTPS_PORT, 0);
-        if connect.is_null() {
-            let _ = WinHttpCloseHandle(session);
-            return Err("WinHttpConnect failed".into());
-        }
-
-        let req = WinHttpOpenRequest(
-            connect,
-            verb.as_ptr(),
-            path.as_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            std::ptr::null(),
-            WINHTTP_FLAG_SECURE,
-        );
-        if req.is_null() {
-            let _ = WinHttpCloseHandle(connect);
-            let _ = WinHttpCloseHandle(session);
-            return Err("WinHttpOpenRequest failed".into());
-        }
-
-        let _ = WinHttpAddRequestHeaders(req, hdrs.as_ptr(), u32::MAX, WINHTTP_ADDREQ_FLAG_ADD);
-        let sent = WinHttpSendRequest(req, std::ptr::null(), 0, std::ptr::null_mut(), 0, 0, 0);
-        let received = if sent != 0 {
-            WinHttpReceiveResponse(req, std::ptr::null_mut())
-        } else {
-            0
-        };
-
-        let mut body = Vec::new();
-        if received != 0 {
-            loop {
-                let mut avail: u32 = 0;
-                if WinHttpQueryDataAvailable(req, &mut avail) == 0 || avail == 0 {
-                    break;
-                }
-                let to_read = avail.min(8192);
-                let mut chunk = vec![0u8; to_read as usize];
-                let mut read: u32 = 0;
-                if WinHttpReadData(req, chunk.as_mut_ptr(), to_read, &mut read) == 0 || read == 0 {
-                    break;
-                }
-                body.extend_from_slice(&chunk[..read as usize]);
-                if body.len() > 262_144 {
-                    break;
-                }
-            }
-        }
-
-        let _ = WinHttpCloseHandle(req);
-        let _ = WinHttpCloseHandle(connect);
-        let _ = WinHttpCloseHandle(session);
-
-        if received == 0 || body.is_empty() {
-            return Err("Unable to reach GitHub Releases".into());
-        }
-        String::from_utf8(body).map_err(|e| format!("Invalid UTF-8 response: {e}"))
+#[tauri::command]
+pub async fn check_github_updates() -> crate::updater::UpdateCheckResult {
+    match tauri::async_runtime::spawn_blocking(crate::updater::check_github_updates_blocking).await
+    {
+        Ok(res) => res,
+        Err(_) => crate::updater::UpdateCheckResult {
+            status: "offline".into(),
+            current_version: env!("CARGO_PKG_VERSION").to_string(),
+            latest_version: None,
+            release_url: Some("https://github.com/nexu3s/winlock/releases".into()),
+            release_notes: None,
+            published_at: None,
+            installer_name: None,
+            installer_url: None,
+            installer_size_bytes: None,
+            installer_sha256: None,
+            detail: Some("Background update task failed.".into()),
+        },
     }
 }
 
 #[tauri::command]
-pub async fn check_github_updates() -> UpdateCheckResult {
-    let current = env!("CARGO_PKG_VERSION").to_string();
-    let res = tauri::async_runtime::spawn_blocking(fetch_github_latest_release_winhttp).await;
+pub async fn download_and_install_update(
+    app: AppHandle,
+    installer_url: String,
+    expected_sha256: String,
+    installer_name: String,
+) -> Result<String, String> {
+    let app_clone = app.clone();
+    let launched_path = tauri::async_runtime::spawn_blocking(move || {
+        crate::updater::download_and_launch_update_blocking(
+            &app_clone,
+            &installer_url,
+            &expected_sha256,
+            &installer_name,
+        )
+    })
+    .await
+    .map_err(|e| format!("Update download task failed: {e}"))??;
 
-    match res {
-        Ok(Ok(json_str)) => {
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&json_str) {
-                if let Some(tag) = val.get("tag_name").and_then(|v| v.as_str()) {
-                    let release_url = val
-                        .get("html_url")
-                        .and_then(|v| v.as_str())
-                        .map(String::from);
-                    let cur_v = parse_semver_tuple(&current).unwrap_or((1, 0, 0));
-                    let lat_v = parse_semver_tuple(tag).unwrap_or(cur_v);
-                    if lat_v > cur_v {
-                        return UpdateCheckResult {
-                            status: "update_available".into(),
-                            current_version: current,
-                            latest_version: Some(tag.to_string()),
-                            release_url,
-                            detail: None,
-                        };
-                    }
-                    return UpdateCheckResult {
-                        status: "up_to_date".into(),
-                        current_version: current,
-                        latest_version: Some(tag.to_string()),
-                        release_url,
-                        detail: None,
-                    };
-                }
-                // GitHub API error JSON (e.g. 403 rate-limit or 404 Not Found) carries `"message"`.
-                if let Some(msg) = val.get("message").and_then(|v| v.as_str()) {
-                    return UpdateCheckResult {
-                        status: "offline".into(),
-                        current_version: current,
-                        latest_version: None,
-                        release_url: Some("https://github.com/nexu3s/winlock/releases".into()),
-                        detail: Some(msg.to_string()),
-                    };
-                }
-            }
-            UpdateCheckResult {
-                status: "offline".into(),
-                current_version: current,
-                latest_version: None,
-                release_url: Some("https://github.com/nexu3s/winlock/releases".into()),
-                detail: Some("Unexpected response from GitHub Releases.".into()),
-            }
-        }
-        _ => UpdateCheckResult {
-            status: "offline".into(),
-            current_version: current,
-            latest_version: None,
-            release_url: Some("https://github.com/nexu3s/winlock/releases".into()),
-            detail: Some("Could not contact GitHub Releases (offline or rate-limited).".into()),
-        },
-    }
+    // Exit winlock-ui cleanly shortly after launching Inno Setup so the upgrade replaces files smoothly.
+    let exit_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(650)).await;
+        exit_app.exit(0);
+    });
+
+    Ok(launched_path)
+}
+
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), String> {
+    crate::updater::open_allowed_project_url(&url)
 }
 
 fn csv_escape_safe(raw: &str) -> String {

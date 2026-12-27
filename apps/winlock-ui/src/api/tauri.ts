@@ -34,11 +34,27 @@ import type {
   UiAndSecuritySettings,
   UnlockOutcome,
   UpdateCheckResult,
+  UpdateDownloadProgress,
   VaultInitializedResult,
   WindowBackdrop,
   WindowsHelloPromptResult,
   WindowsSystemTheme,
 } from "../types/ipc";
+import {
+  isShowcaseMode,
+  SHOWCASE_APPS,
+  SHOWCASE_AUDIT,
+  SHOWCASE_AUDIT_CHAIN,
+  SHOWCASE_GROUPS,
+  SHOWCASE_LOCK_PROMPT,
+  SHOWCASE_PROFILES,
+  SHOWCASE_REPAIR_MODE,
+  SHOWCASE_SECURITY,
+  SHOWCASE_SETTINGS,
+  SHOWCASE_STATUS,
+  SHOWCASE_STREAM_GUARD,
+  SHOWCASE_SYSTEM_THEME,
+} from "./showcaseMock";
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -56,13 +72,22 @@ export function isAdminAuthError(err: unknown): boolean {
 
 export const tauriApi = {
   getServiceConnectionStatus: () =>
-    invoke<boolean>("get_service_connection_status"),
+    isShowcaseMode()
+      ? Promise.resolve(true)
+      : invoke<boolean>("get_service_connection_status"),
   getCachedAdminToken: () =>
-    invoke<string | null>("get_cached_admin_token"),
+    isShowcaseMode()
+      ? Promise.resolve("showcase-token")
+      : invoke<string | null>("get_cached_admin_token"),
   clearCachedAdminToken: () =>
-    invoke<void>("clear_cached_admin_token"),
+    isShowcaseMode()
+      ? Promise.resolve()
+      : invoke<void>("clear_cached_admin_token"),
   pingService: () => invoke<PongInfo>("ping_service"),
-  getStatus: () => invoke<ServiceStatus>("get_status"),
+  getStatus: () =>
+    isShowcaseMode()
+      ? Promise.resolve(SHOWCASE_STATUS)
+      : invoke<ServiceStatus>("get_status"),
 
   initializeVault: (params: {
     masterPassword: string;
@@ -109,19 +134,28 @@ export const tauriApi = {
       clearPattern: params.clearPattern,
     }),
 
-  listLockedApps: () => invoke<LockedApp[]>("list_locked_apps"),
+  listLockedApps: () =>
+    isShowcaseMode()
+      ? Promise.resolve(SHOWCASE_APPS)
+      : invoke<LockedApp[]>("list_locked_apps"),
   upsertLockedApp: (auth: AuthProof, app: LockedApp) =>
     invoke<void>("upsert_locked_app", { auth, app }),
   removeLockedApp: (auth: AuthProof, appId: string) =>
     invoke<void>("remove_locked_app", { auth, appId }),
 
-  listGroups: () => invoke<AppGroup[]>("list_groups"),
+  listGroups: () =>
+    isShowcaseMode()
+      ? Promise.resolve(SHOWCASE_GROUPS)
+      : invoke<AppGroup[]>("list_groups"),
   upsertGroup: (auth: AuthProof, group: AppGroup) =>
     invoke<void>("upsert_group", { auth, group }),
   removeGroup: (auth: AuthProof, groupId: string) =>
     invoke<void>("remove_group", { auth, groupId }),
 
-  listProfiles: () => invoke<Profile[]>("list_profiles"),
+  listProfiles: () =>
+    isShowcaseMode()
+      ? Promise.resolve(SHOWCASE_PROFILES)
+      : invoke<Profile[]>("list_profiles"),
   setActiveProfile: (auth: AuthProof, profileId: string) =>
     invoke<void>("set_active_profile", { auth, profileId }),
   upsertProfile: (auth: AuthProof, profile: Profile) =>
@@ -130,7 +164,9 @@ export const tauriApi = {
     invoke<void>("remove_profile", { auth, profileId }),
 
   getSecurityConfig: () =>
-    invoke<SecurityConfigSnapshot>("get_security_config"),
+    isShowcaseMode()
+      ? Promise.resolve(SHOWCASE_SECURITY)
+      : invoke<SecurityConfigSnapshot>("get_security_config"),
 
   updateAuthMethod: (auth: AuthProof, credential: CredentialInput) =>
     invoke<void>("update_auth_method", { auth, credential }),
@@ -147,7 +183,10 @@ export const tauriApi = {
   regenerateRecoveryKeys: (auth: AuthProof) =>
     invoke<string[]>("regenerate_recovery_keys", { auth }),
 
-  getSettings: () => invoke<UiAndSecuritySettings>("get_settings"),
+  getSettings: () =>
+    isShowcaseMode()
+      ? Promise.resolve(SHOWCASE_SETTINGS)
+      : invoke<UiAndSecuritySettings>("get_settings"),
   updateSettings: (auth: AuthProof, settings: UiAndSecuritySettings) =>
     invoke<void>("update_settings", { auth, settings }),
 
@@ -163,14 +202,19 @@ export const tauriApi = {
     eventKind: AuditEventKind | null;
     search: string | null;
   }) =>
-    invoke<AuditLogsPage>("query_audit_logs", {
-      limit: params.limit,
-      offset: params.offset,
-      eventKind: params.eventKind,
-      search: params.search,
-    }),
+    isShowcaseMode()
+      ? Promise.resolve(SHOWCASE_AUDIT)
+      : invoke<AuditLogsPage>("query_audit_logs", {
+          limit: params.limit,
+          offset: params.offset,
+          eventKind: params.eventKind,
+          search: params.search,
+        }),
 
-  verifyAuditChain: () => invoke<AuditChainStatus>("verify_audit_chain"),
+  verifyAuditChain: () =>
+    isShowcaseMode()
+      ? Promise.resolve(SHOWCASE_AUDIT_CHAIN)
+      : invoke<AuditChainStatus>("verify_audit_chain"),
 
   exportEncryptedBackup: (
     auth: AuthProof,
@@ -204,7 +248,13 @@ export const tauriApi = {
     invoke<string | null>("extract_app_icon", { path }),
 
   checkWindowsHelloAvailability: () =>
-    invoke<HelloAvailabilityDto>("check_windows_hello_availability"),
+    isShowcaseMode()
+      ? Promise.resolve<HelloAvailabilityDto>({
+          available: true,
+          status: "available",
+          detail: "Windows Hello ready",
+        })
+      : invoke<HelloAvailabilityDto>("check_windows_hello_availability"),
   triggerWindowsHello: (promptMessage: string) =>
     invoke<WindowsHelloPromptResult>("trigger_windows_hello", {
       promptMessage,
@@ -215,37 +265,56 @@ export const tauriApi = {
   getPendingLockPrompt: () =>
     invoke<LockPromptPayload | null>("get_pending_lock_prompt"),
   getPendingLockPrompts: () =>
-    invoke<LockPromptPayload[]>("get_pending_lock_prompts"),
+    isShowcaseMode()
+      ? Promise.resolve([SHOWCASE_LOCK_PROMPT])
+      : invoke<LockPromptPayload[]>("get_pending_lock_prompts"),
   showLockOverlayPreview: (payload: LockPromptPayload) =>
     invoke<void>("show_lock_overlay_preview", { payload }),
   hideLockOverlay: () => invoke<void>("hide_lock_overlay_cmd"),
   confirmQuitApp: () => invoke<void>("confirm_quit_app"),
 
-  getSystemTheme: () => invoke<WindowsSystemTheme>("get_system_theme"),
+  getSystemTheme: () =>
+    isShowcaseMode()
+      ? Promise.resolve(SHOWCASE_SYSTEM_THEME)
+      : invoke<WindowsSystemTheme>("get_system_theme"),
   applyWindowTheme: (themeMode: Theme, backdrop: WindowBackdrop | null = null) =>
-    invoke<WindowsSystemTheme>("apply_window_theme", {
-      themeMode,
-      backdrop,
-    }),
+    isShowcaseMode()
+      ? Promise.resolve({
+          ...SHOWCASE_SYSTEM_THEME,
+          is_dark: themeMode !== "light",
+        })
+      : invoke<WindowsSystemTheme>("apply_window_theme", {
+          themeMode,
+          backdrop,
+        }),
 
   getStreamGuardStatus: () =>
-    invoke<StreamGuardStatus>("get_stream_guard_status"),
+    isShowcaseMode()
+      ? Promise.resolve(SHOWCASE_STREAM_GUARD)
+      : invoke<StreamGuardStatus>("get_stream_guard_status"),
   setStreamGuardManual: (auth: AuthProof | null, armed: boolean) =>
     invoke<StreamGuardStatus>("set_stream_guard_manual", { auth, armed }),
   triggerPanicVeil: () => invoke<StreamGuardStatus>("trigger_panic_veil"),
 
   getRepairModeStatus: () =>
-    invoke<RepairModeStatus>("get_repair_mode_status"),
+    isShowcaseMode()
+      ? Promise.resolve(SHOWCASE_REPAIR_MODE)
+      : invoke<RepairModeStatus>("get_repair_mode_status"),
   enableRepairMode: (auth: AuthProof, config: RepairModeConfig) =>
     invoke<RepairModeStatus>("enable_repair_mode", { auth, config }),
   disableRepairMode: (auth: AuthProof) =>
     invoke<RepairModeStatus>("disable_repair_mode", { auth }),
   checkBitLockerStatus: () =>
-    invoke<BitLockerStatus>("check_bitlocker_status_cmd"),
+    isShowcaseMode()
+      ? Promise.resolve("protected" as BitLockerStatus)
+      : invoke<BitLockerStatus>("check_bitlocker_status_cmd"),
   inspectAppPeIdentity: (path: string) =>
     invoke<PeIdentity>("inspect_app_pe_identity", { path }),
 
-  getAutostartEnabled: () => invoke<boolean>("get_autostart_enabled"),
+  getAutostartEnabled: () =>
+    isShowcaseMode()
+      ? Promise.resolve(true)
+      : invoke<boolean>("get_autostart_enabled"),
   setAutostartEnabled: (enabled: boolean) =>
     invoke<boolean>("set_autostart_enabled", { enabled }),
   setCloseToTray: (closeToTray: boolean) =>
@@ -253,6 +322,18 @@ export const tauriApi = {
   isMainWindowVisible: () => invoke<boolean>("is_main_window_visible"),
   checkGithubUpdates: () =>
     invoke<UpdateCheckResult>("check_github_updates"),
+  downloadAndInstallUpdate: (params: {
+    installerUrl: string;
+    expectedSha256: string;
+    installerName: string;
+  }) =>
+    invoke<string>("download_and_install_update", {
+      installerUrl: params.installerUrl,
+      expectedSha256: params.expectedSha256,
+      installerName: params.installerName,
+    }),
+  openExternalUrl: (url: string) =>
+    invoke<void>("open_external_url", { url }),
   exportAuditLogsCsv: (
     outputPath: string,
     eventKind: AuditEventKind | null = null,
@@ -345,4 +426,11 @@ export const tauriEvents = {
 
   onMainWindowShown: (cb: () => void): Promise<UnlistenFn> =>
     listen<void>("winlock://main-window-shown", () => cb()),
+
+  onUpdateProgress: (
+    cb: (progress: UpdateDownloadProgress) => void
+  ): Promise<UnlistenFn> =>
+    listen<UpdateDownloadProgress>("winlock://update-progress", (e) =>
+      cb(e.payload)
+    ),
 };

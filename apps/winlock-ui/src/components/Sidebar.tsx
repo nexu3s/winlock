@@ -31,6 +31,7 @@ interface SidebarProps {
   serviceConnected: boolean;
   streamGuardArmed?: boolean;
   repairModeActive?: boolean;
+  hasUpdateAvailable?: boolean;
   onLockUi?: () => void;
 }
 
@@ -41,6 +42,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   serviceConnected,
   streamGuardArmed = false,
   repairModeActive = false,
+  hasUpdateAvailable = false,
   onLockUi,
 }) => {
   const { t, language } = usePreferences();
@@ -89,6 +91,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     id: NavPage;
     label: string;
     icon: React.ReactNode;
+    dotColor?: string;
   }> = [
     {
       id: "guide",
@@ -99,6 +102,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: "about",
       label: language === "fa" ? "درباره WinLock" : "About",
       icon: <Info className="w-[16px] h-[16px] shrink-0" />,
+      dotColor: hasUpdateAvailable ? "var(--accent)" : undefined,
     },
     {
       id: "settings",

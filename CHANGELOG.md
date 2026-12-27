@@ -2,6 +2,17 @@
 
 All notable changes to **WinLock** are documented in this file.
 
+## [1.0.4] — Automatic SHA-256 Verified Updates & Flagship Documentation Hub
+
+### Added
+- **Automatic GitHub Releases Update Checker & Fluent 2 Popup (`updater.rs`, `UpdateAvailableModal.tsx`):**
+  - Checks `https://api.github.com/repos/nexu3s/winlock/releases/latest` at most once every 12 hours, 5 seconds after the user unlocks WinLock (never during silent `--minimized` boot), with a one-click opt-out toggle in **Settings → Check for updates automatically**.
+  - Strict WinHTTP HTTPS host allowlist (`api.github.com`, `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `releases.githubusercontent.com`) with manual redirect hop validation.
+  - Streams architecture-matched installers (`x64` / `arm64`) with live progress reporting (`winlock://update-progress`) and **mandatory SHA-256 verification** against the official release digest / `SHA256SUMS.txt` before execution (deleting any mismatched file immediately).
+  - Supports **Download & install**, **Later** (with subtle sidebar update indicator), and **Skip version**.
+- **Official Flagship Bilingual Website & Guides Hub (`website/` + `.github/workflows/pages.yml`):**
+  - Complete multi-section website (Overview, 8 searchable Guides with `Ctrl+K`, Security & Architecture, Download & Verification Hub, Changelog), interactive in-browser WinLock Lock Simulator, Light/Dark themes, full English (LTR) & Persian (RTL) support, and automated 2x Retina (`2400×1560`) screenshot pipeline with Click-to-Zoom Lightbox.
+
 ## [1.0.3] — Comprehensive Stability, Security & UX Hardening Release
 
 ### Fixed (Backend & Security)

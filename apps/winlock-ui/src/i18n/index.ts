@@ -8,6 +8,7 @@ import React, {
 } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauriRuntime, tauriApi, tauriEvents } from "../api/tauri";
+import { getShowcaseParam, isShowcaseMode } from "../api/showcaseMock";
 import type {
   Language,
   ResolvedTheme,
@@ -55,6 +56,10 @@ const DEFAULT_SYSTEM_THEME: WindowsSystemTheme = {
 };
 
 function readInitialLanguage(): Language {
+  if (isShowcaseMode()) {
+    const q = getShowcaseParam("lang");
+    if (q === "fa" || q === "en") return q;
+  }
   try {
     const saved = localStorage.getItem(STORAGE_LANG_KEY);
     if (saved === "fa" || saved === "en") return saved;
@@ -65,6 +70,10 @@ function readInitialLanguage(): Language {
 }
 
 function readInitialTheme(): Theme {
+  if (isShowcaseMode()) {
+    const q = getShowcaseParam("theme");
+    if (q === "light" || q === "dark" || q === "system") return q;
+  }
   try {
     const saved = localStorage.getItem(STORAGE_THEME_KEY);
     if (saved === "system" || saved === "light" || saved === "dark") {

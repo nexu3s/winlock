@@ -11,12 +11,22 @@ import {
 import { usePreferences } from "../i18n";
 import type { UpdateCheckResult } from "../types/ipc";
 
-export const About: React.FC = () => {
+interface AboutProps {
+  availableUpdate?: UpdateCheckResult | null;
+  onUpdateFound?: (update: UpdateCheckResult) => void;
+  onOpenUpdateModal?: () => void;
+}
+
+export const About: React.FC<AboutProps> = ({
+  availableUpdate = null,
+  onUpdateFound,
+  onOpenUpdateModal,
+}) => {
   const { language, systemTheme } = usePreferences();
   const isFa = language === "fa";
   const [checking, setChecking] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(
-    null
+    availableUpdate
   );
 
   const handleCheckUpdates = async () => {
@@ -24,6 +34,9 @@ export const About: React.FC = () => {
     try {
       const res = await tauriApi.checkGithubUpdates();
       setUpdateResult(res);
+      if (res.status === "update_available") {
+        onUpdateFound?.(res);
+      }
     } catch {
       setUpdateResult({
         status: "offline",
@@ -108,15 +121,26 @@ export const About: React.FC = () => {
           message={
             updateResult.status === "update_available"
               ? isFa
-                ? `نسخه فعلی: v${updateResult.current_version} — برای دانلود از صفحه GitHub Releases اقدام کنید.`
-                : `Installed: v${updateResult.current_version} — download the latest installer from GitHub Releases.`
+                ? `نسخه فعلی: v${updateResult.current_version} — می‌توانید مستقیم با تأیید SHA-256 آپدیت کنید.`
+                : `Installed: v${updateResult.current_version} — click below to download & install with SHA-256 verification.`
               : updateResult.status === "up_to_date"
                 ? isFa
-                  ? `نسخه نصب‌شده: v${updateResult.current_version} (هیچ ارتباط پس‌زمینه‌ای بدون درخواست شما انجام نمی‌شود).`
-                  : `Installed: v${updateResult.current_version} (updates are only checked when you click this button).`
+                  ? `نسخه نصب‌شده: v${updateResult.current_version} (هیچ تله‌متری ارسال نمی‌شود).`
+                  : `Installed: v${updateResult.current_version} (zero telemetry sent).`
                 : isFa
                   ? "اتصال اینترنت یا دسترسی به GitHub برقرار نشد؛ برنامه به‌صورت ۱۰۰٪ آفلاین کار می‌کند."
                   : "GitHub Releases could not be reached. WinLock works 100% offline."
+          }
+          action={
+            updateResult.status === "update_available" && onOpenUpdateModal ? (
+              <button
+                type="button"
+                onClick={onOpenUpdateModal}
+                className="wl-btn-primary wl-transition px-3 py-1 text-[12.5px] cursor-pointer"
+              >
+                {isFa ? "مشاهده و نصب آپدیت" : "View & install"}
+              </button>
+            ) : undefined
           }
           onDismiss={() => setUpdateResult(null)}
         />

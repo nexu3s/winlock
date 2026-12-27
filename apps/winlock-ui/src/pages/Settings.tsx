@@ -12,6 +12,7 @@ import {
   Lock,
   Palette,
   Power,
+  RefreshCw,
   Save,
   ShieldCheck,
   Upload,
@@ -40,6 +41,7 @@ import type {
 } from "../types/ipc";
 
 const STORAGE_CLOSE_BEHAVIOR_KEY = "winlock.ui.close_behavior";
+export const STORAGE_AUTO_UPDATE_KEY = "winlock.ui.auto_check_updates";
 
 interface SettingsProps {
   status: ServiceStatus | null;
@@ -62,6 +64,13 @@ export const Settings: React.FC<SettingsProps> = ({ status }) => {
 
   const [settings, setSettings] = useState<UiAndSecuritySettings | null>(null);
   const [autostart, setAutostart] = useState<boolean>(false);
+  const [autoCheckUpdates, setAutoCheckUpdates] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(STORAGE_AUTO_UPDATE_KEY) !== "false";
+    } catch {
+      return true;
+    }
+  });
   const [closeBehavior, setCloseBehavior] = useState<CloseBehavior>(() => {
     try {
       return localStorage.getItem(STORAGE_CLOSE_BEHAVIOR_KEY) === "quit"
@@ -121,6 +130,24 @@ export const Settings: React.FC<SettingsProps> = ({ status }) => {
       // ignore
     }
     void tauriApi.setCloseToTray(next === "tray").catch(() => {});
+  };
+
+  const handleToggleAutoUpdates = (next: boolean) => {
+    setAutoCheckUpdates(next);
+    try {
+      localStorage.setItem(STORAGE_AUTO_UPDATE_KEY, next ? "true" : "false");
+    } catch {
+      // ignore
+    }
+    setNotice(
+      next
+        ? isFa
+          ? "بررسی خودکار به‌روزرسانی‌ها از GitHub فعال شد (فقط هنگام باز کردن WinLock، حداکثر هر ۱۲ ساعت)."
+          : "Automatic GitHub update checks enabled (checks at most once every 12h when opening WinLock)."
+        : isFa
+          ? "بررسی خودکار به‌روزرسانی غیرفعال شد؛ برنامه ۱۰۰٪ آفلاین باقی می‌ماند."
+          : "Automatic update checks disabled; WinLock stays 100% offline."
+    );
   };
 
   const silentlySyncPrefsToService = (nextLang: Language, nextTheme: Theme) => {
@@ -412,6 +439,27 @@ export const Settings: React.FC<SettingsProps> = ({ status }) => {
                     : "Quit WinLock (requires auth)",
                 },
               ]}
+            />
+          }
+        />
+
+        <SettingsCard
+          icon={<RefreshCw className="w-5 h-5" />}
+          title={
+            isFa
+              ? "بررسی خودکار به‌روزرسانی از GitHub"
+              : "Check for updates automatically"
+          }
+          description={
+            isFa
+              ? "هنگام باز کردن WinLock نسخه جدید را از GitHub Releases بررسی می‌کند و با تأیید SHA-256 پاپ‌آپ آپدیت نمایش می‌دهد."
+              : "Checks GitHub Releases at most once every 12h when you open WinLock and prompts with SHA-256 verified updates."
+          }
+          action={
+            <FluentToggle
+              checked={autoCheckUpdates}
+              onChange={handleToggleAutoUpdates}
+              ariaLabel="Automatic update checks"
             />
           }
         />

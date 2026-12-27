@@ -149,7 +149,21 @@ export interface UpdateCheckResult {
   current_version: string;
   latest_version: string | null;
   release_url: string | null;
+  release_notes?: string | null;
+  published_at?: string | null;
+  installer_name?: string | null;
+  installer_url?: string | null;
+  installer_size_bytes?: number | null;
+  installer_sha256?: string | null;
   detail: string | null;
+}
+
+export interface UpdateDownloadProgress {
+  stage: "downloading" | "verifying" | "launching" | "error";
+  downloaded_bytes: number;
+  total_bytes: number;
+  percent: number;
+  message: string | null;
 }
 
 export interface AppGroup {

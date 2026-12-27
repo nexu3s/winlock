@@ -25,8 +25,8 @@
 </p>
 
 <p>
-  <a href="https://nexu3s.github.io/winlock/"><strong>Website</strong></a> ·
-  <a href="https://github.com/nexu3s/winlock/releases/latest"><strong>Download WinLock v1.0.3</strong></a> ·
+  <a href="https://nexu3s.github.io/winlock/"><strong>Website &amp; Guides</strong></a> ·
+  <a href="https://github.com/nexu3s/winlock/releases/latest"><strong>Download WinLock v1.0.4</strong></a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#features">Features</a> ·
   <a href="#architecture--security-model">Security Model</a> ·
@@ -116,7 +116,7 @@ Most Windows app lockers either rely on sluggish polling loops that expose your 
 - **Live System Theme Sync:** Mirrors Windows **Light / Dark Mode** (including *Auto Dark Mode*), live **Windows Accent Color**, and focus-invariant **Wallpaper Mica / Mica Alt / Acrylic** backdrops.
 - **Full Bilingual Localization:** Instant switching between **English (LTR)** and **Persian / فارسی (RTL)** with full layout mirroring.
 - **Guided Setup Wizard &amp; Spotlight Tour:** 4-step first-run onboarding (Preferences → Master Password → PIN &amp; Pattern → Windows Hello &amp; TOTP 2FA → Recovery Keys) followed by an animated 7-step Interactive Spotlight Tour (with Skip &amp; Replay).
-- **Standard Windows Integration:** Start-with-Windows toggle, configurable Close button (`Minimize to Tray` vs `Quit`), encrypted portable vault backups (`WLBK1`), and on-demand GitHub Releases update checker.
+- **Standard Windows Integration:** Start-with-Windows toggle, configurable Close button (`Minimize to Tray` vs `Quit`), encrypted portable vault backups (`WLBK1`), and **automatic SHA-256 verified GitHub update popup** (checks at most once per 12h when opened, with a 1-click opt-out toggle in Settings).
 
 ---
 
@@ -126,12 +126,12 @@ Most Windows app lockers either rely on sluggish polling loops that expose your 
 
 Grab the latest standalone installer from [**GitHub Releases**](https://github.com/nexu3s/winlock/releases/latest):
 
-| Architecture | Installer | SHA-256 &amp; Scan |
+| Architecture | Installer | Verification |
 | :--- | :--- | :--- |
-| **x64 (64-bit)** | [`WinLock-Setup-1.0.3-x64.exe`](https://github.com/nexu3s/winlock/releases/download/v1.0.3/WinLock-Setup-1.0.3-x64.exe) | [VirusTotal](https://www.virustotal.com/gui/file/5d4b4f84470a1096f8191981a0fc78eeaf00574ed25c94b0724601a3c05dbf51) · `5d4b4f84...c05dbf51` |
-| **ARM64** | [`WinLock-Setup-1.0.3-arm64.exe`](https://github.com/nexu3s/winlock/releases/download/v1.0.3/WinLock-Setup-1.0.3-arm64.exe) | [VirusTotal](https://www.virustotal.com/gui/file/ee0f590e51681687b0394230311c397d7a89607b6a9076902224f2788989624f) · `ee0f590e...8989624f` |
+| **x64 (64-bit)** | [`WinLock-Setup-1.0.4-x64.exe`](https://github.com/nexu3s/winlock/releases/latest/download/WinLock-Setup-1.0.4-x64.exe) | Verified via [`SHA256SUMS.txt`](https://github.com/nexu3s/winlock/releases/latest/download/SHA256SUMS.txt) &amp; [Download Hub](https://nexu3s.github.io/winlock/#/download) |
+| **ARM64** | [`WinLock-Setup-1.0.4-arm64.exe`](https://github.com/nexu3s/winlock/releases/latest/download/WinLock-Setup-1.0.4-arm64.exe) | Verified via [`SHA256SUMS.txt`](https://github.com/nexu3s/winlock/releases/latest/download/SHA256SUMS.txt) &amp; [Download Hub](https://nexu3s.github.io/winlock/#/download) |
 
-1. Download the installer for your architecture (and optionally verify its hash against [`SHA256SUMS.txt`](https://github.com/nexu3s/winlock/releases/download/v1.0.3/SHA256SUMS.txt)).
+1. Download the installer for your architecture (and optionally verify its hash against [`SHA256SUMS.txt`](https://github.com/nexu3s/winlock/releases/latest/download/SHA256SUMS.txt)).
 2. Run the setup and approve UAC elevation. It installs to `C:\Program Files\WinLock\`, registers &amp; starts **`WinLockService`** (`LocalSystem`, `AutoStart`), and launches the guided Setup Wizard.
 3. Uninstall cleanly anytime from **Windows Settings → Apps → Installed apps**.
 

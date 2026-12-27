@@ -1,6 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauriRuntime, tauriApi, tauriEvents } from "./api/tauri";
+import {
+  getShowcaseParam,
+  isShowcaseMode,
+  SHOWCASE_SECURITY,
+  SHOWCASE_STATUS,
+} from "./api/showcaseMock";
 import { AppLockGate } from "./components/AppLockGate";
 import { AuthPromptModal } from "./components/AuthPromptModal";
 import { LockOverlay } from "./components/LockOverlay";
@@ -11,6 +17,7 @@ import {
   STORAGE_TOUR_DONE_KEY,
 } from "./components/SpotlightTour";
 import { TitleBar, type GlobalSearchEntry } from "./components/TitleBar";
+import { UpdateAvailableModal } from "./components/UpdateAvailableModal";
 import {
   AdminAuthProvider,
   AuthCancelledError,
@@ -30,11 +37,22 @@ import { Guide } from "./pages/Guide";
 import { Onboarding } from "./pages/Onboarding";
 import { RepairMode } from "./pages/RepairMode";
 import { Security } from "./pages/Security";
-import { Settings } from "./pages/Settings";
+import { Settings, STORAGE_AUTO_UPDATE_KEY } from "./pages/Settings";
 import { StreamGuard } from "./pages/StreamGuard";
-import type { SecurityConfigSnapshot, ServiceStatus } from "./types/ipc";
+import type {
+  SecurityConfigSnapshot,
+  ServiceStatus,
+  UpdateCheckResult,
+} from "./types/ipc";
+
+const STORAGE_LAST_UPDATE_CHECK_KEY = "winlock.ui.last_update_check_ms";
+const STORAGE_SKIPPED_UPDATE_KEY = "winlock.ui.skipped_update_version";
+const UPDATE_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
 
 function resolveWindowLabel(): string {
+  if (isShowcaseMode() && getShowcaseParam("window") === "lock-overlay") {
+    return "lock-overlay";
+  }
   if (!isTauriRuntime()) return "main";
   try {
     return getCurrentWindow().label;
@@ -51,16 +69,19 @@ const MainWorkspaceInner: React.FC<{
   const isFa = language === "fa";
   const { withAdminAuth, setAdminToken, clearAdminToken } = useAdminAuth();
 
-  const [navStack, setNavStack] = useState<NavPage[]>(["dashboard"]);
+  const initialShowcasePage = (getShowcaseParam("page") as NavPage | null) ?? "dashboard";
+  const [navStack, setNavStack] = useState<NavPage[]>([initialShowcasePage]);
   const [navDirection, setNavDirection] = useState<"forward" | "back">("forward");
   const [navTick, setNavTick] = useState(0);
   const activePage = navStack[navStack.length - 1];
   const mainScrollRef = useRef<HTMLElement>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
-  const [serviceConnected, setServiceConnected] = useState(false);
+  const [serviceConnected, setServiceConnected] = useState(() => isShowcaseMode());
   const [connectionEpoch, setConnectionEpoch] = useState(0);
-  const [uiUnlocked, setUiUnlocked] = useState(false);
+  const [uiUnlocked, setUiUnlocked] = useState(
+    () => isShowcaseMode() && getShowcaseParam("locked") !== "1"
+  );
   const uiUnlockedRef = useRef(false);
   const pendingTrayProfileRef = useRef<string | null>(null);
   const [onboardingActive, setOnboardingActive] = useState(false);
@@ -72,9 +93,62 @@ const MainWorkspaceInner: React.FC<{
   );
   const [externalPauseOpen, setExternalPauseOpen] = useState(false);
   const [quitAuthOpen, setQuitAuthOpen] = useState(false);
+  const [availableUpdate, setAvailableUpdate] =
+    useState<UpdateCheckResult | null>(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const autoUpdateCheckedRef = useRef(false);
 
   useEffect(() => {
     uiUnlockedRef.current = uiUnlocked;
+  }, [uiUnlocked]);
+
+  // Automatic privacy-respecting GitHub update check (5s after user unlocks WinLock,
+  // throttled to once per 12h, disabled on silent --minimized boot or if user opted out).
+  useEffect(() => {
+    if (!uiUnlocked || !isTauriRuntime() || autoUpdateCheckedRef.current) return;
+    let enabled = true;
+    let lastChecked = 0;
+    let skippedVersion = "";
+    try {
+      enabled = localStorage.getItem(STORAGE_AUTO_UPDATE_KEY) !== "false";
+      lastChecked = Number(
+        localStorage.getItem(STORAGE_LAST_UPDATE_CHECK_KEY) ?? "0"
+      );
+      skippedVersion =
+        localStorage.getItem(STORAGE_SKIPPED_UPDATE_KEY) ?? "";
+    } catch {
+      // ignore storage errors
+    }
+    if (!enabled) return;
+    if (Date.now() - lastChecked < UPDATE_CHECK_INTERVAL_MS) return;
+
+    const timer = window.setTimeout(() => {
+      autoUpdateCheckedRef.current = true;
+      void tauriApi
+        .isMainWindowVisible()
+        .then((visible) => {
+          if (!visible) return null;
+          try {
+            localStorage.setItem(
+              STORAGE_LAST_UPDATE_CHECK_KEY,
+              String(Date.now())
+            );
+          } catch {
+            // ignore
+          }
+          return tauriApi.checkGithubUpdates();
+        })
+        .then((res) => {
+          if (!res || res.status !== "update_available") return;
+          setAvailableUpdate(res);
+          if (res.latest_version && res.latest_version !== skippedVersion) {
+            setUpdateModalOpen(true);
+          }
+        })
+        .catch(() => {});
+    }, 5000);
+
+    return () => window.clearTimeout(timer);
   }, [uiUnlocked]);
 
   const lockUiNow = useCallback(() => {
@@ -105,6 +179,16 @@ const MainWorkspaceInner: React.FC<{
   }, []);
 
   const refreshState = useCallback(async () => {
+    if (isShowcaseMode()) {
+      setStatus(SHOWCASE_STATUS);
+      setServiceConnected(true);
+      setSecConfig(SHOWCASE_SECURITY);
+      const qLang = getShowcaseParam("lang");
+      const qTheme = getShowcaseParam("theme");
+      if (qLang === "fa" || qLang === "en") setLanguage(qLang);
+      if (qTheme === "light" || qTheme === "dark") setTheme(qTheme);
+      return;
+    }
     if (!isTauriRuntime()) return;
     try {
       const connected = await tauriApi.getServiceConnectionStatus();
@@ -450,6 +534,7 @@ const MainWorkspaceInner: React.FC<{
           serviceConnected={serviceConnected}
           streamGuardArmed={status?.stream_guard_armed ?? false}
           repairModeActive={status?.repair_mode_active ?? false}
+          hasUpdateAvailable={availableUpdate?.status === "update_available"}
           onLockUi={status?.initialized ? lockUiNow : undefined}
         />
 
@@ -507,7 +592,16 @@ const MainWorkspaceInner: React.FC<{
               {activePage === "settings" && (
                 <Settings key={`settings-${connectionEpoch}`} status={status} />
               )}
-              {activePage === "about" && <About />}
+              {activePage === "about" && (
+                <About
+                  availableUpdate={availableUpdate}
+                  onUpdateFound={(upd) => {
+                    setAvailableUpdate(upd);
+                    setUpdateModalOpen(true);
+                  }}
+                  onOpenUpdateModal={() => setUpdateModalOpen(true)}
+                />
+              )}
             </div>
           </div>
         </main>
@@ -517,6 +611,20 @@ const MainWorkspaceInner: React.FC<{
         open={tourOpen}
         onClose={() => setTourOpen(false)}
         onNavigate={navigateTo}
+      />
+
+      <UpdateAvailableModal
+        open={updateModalOpen}
+        update={availableUpdate}
+        onRemindLater={() => setUpdateModalOpen(false)}
+        onSkipVersion={(ver) => {
+          try {
+            localStorage.setItem(STORAGE_SKIPPED_UPDATE_KEY, ver);
+          } catch {
+            // ignore
+          }
+          setUpdateModalOpen(false);
+        }}
       />
 
       {quitAuthModal}

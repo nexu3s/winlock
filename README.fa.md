@@ -27,8 +27,8 @@
 </p>
 
 <p>
-  <a href="https://nexu3s.github.io/winlock/"><strong>وب‌سایت معرفی</strong></a> ·
-  <a href="https://github.com/nexu3s/winlock/releases/latest"><strong>دانلود نسخه v1.0.3</strong></a> ·
+  <a href="https://nexu3s.github.io/winlock/"><strong>وب‌سایت و راهنماها</strong></a> ·
+  <a href="https://github.com/nexu3s/winlock/releases/latest"><strong>دانلود نسخه v1.0.4</strong></a> ·
   <a href="#تصاویر-محیط-نرم‌افزار">تصاویر برنامه</a> ·
   <a href="#امکانات-کلیدی">امکانات</a> ·
   <a href="#معماری-و-امنیت">معماری و امنیت</a> ·
@@ -112,7 +112,7 @@
 - **هماهنگی زنده با ظاهر ویندوز:** پیروی خودکار از تم روشن/تیره ویندوز (و Auto Dark Mode)، رنگ تاکیدی ویندوز (Accent Color) و پس‌زمینه شفاف **Wallpaper Mica / Mica Alt / Acrylic** بدون تغییر رنگ هنگام کلیک روی تسک‌بار.
 - **پشتیبانی کامل دو زبانه:** تغییر آنی میان **فارسی (راست‌به‌چپ کامل)** و **انگلیسی (چپ‌به‌راست)**.
 - **راه‌اندازی گام‌به‌گام و تور تعاملی:** ویزارد ۴ مرحله‌ای تنظیم اولیه در اولین نصب به همراه تور انیمیشنی ۷ مرحله‌ای معرفی بخش‌ها (با امکان رد کردن یا اجرای مجدد از بخش راهنما).
-- **امکانات کامل یک اپ ویندوزی:** اجرای خودکار با ویندوز، تنظیم رفتار دکمه بستن پنجره (`×`)، پشتیبان‌گیری رمزنگاری‌شده (`WLBK1`) و بررسی دستی نسخه‌های جدید از گیت‌هاب.
+- **امکانات کامل یک اپ ویندوزی:** اجرای خودکار با ویندوز، تنظیم رفتار دکمه بستن پنجره (`×`)، پشتیبان‌گیری رمزنگاری‌شده (`WLBK1`) و **آپدیت خودکار امن از گیت‌هاب با پاپ‌آپ بومی و تأیید اجباری SHA-256** (قابل خاموش کردن در تنظیمات).
 
 ---
 
@@ -122,12 +122,12 @@
 
 آخرین نسخه نصبی را مستقیم از صفحه [**GitHub Releases**](https://github.com/nexu3s/winlock/releases/latest) دانلود کنید:
 
-| معماری سیستم | فایل نصبی | بررسی اصالت و اسکن |
+| معماری سیستم | فایل نصبی | بررسی اصالت |
 | :--- | :--- | :--- |
-| **x64 (۶۴ بیتی)** | [`WinLock-Setup-1.0.3-x64.exe`](https://github.com/nexu3s/winlock/releases/download/v1.0.3/WinLock-Setup-1.0.3-x64.exe) | [VirusTotal](https://www.virustotal.com/gui/file/5d4b4f84470a1096f8191981a0fc78eeaf00574ed25c94b0724601a3c05dbf51) · `5d4b4f84...c05dbf51` |
-| **ARM64** | [`WinLock-Setup-1.0.3-arm64.exe`](https://github.com/nexu3s/winlock/releases/download/v1.0.3/WinLock-Setup-1.0.3-arm64.exe) | [VirusTotal](https://www.virustotal.com/gui/file/ee0f590e51681687b0394230311c397d7a89607b6a9076902224f2788989624f) · `ee0f590e...8989624f` |
+| **x64 (۶۴ بیتی)** | [`WinLock-Setup-1.0.4-x64.exe`](https://github.com/nexu3s/winlock/releases/latest/download/WinLock-Setup-1.0.4-x64.exe) | تأیید با [`SHA256SUMS.txt`](https://github.com/nexu3s/winlock/releases/latest/download/SHA256SUMS.txt) و [صفحه دانلود](https://nexu3s.github.io/winlock/#/download) |
+| **ARM64** | [`WinLock-Setup-1.0.4-arm64.exe`](https://github.com/nexu3s/winlock/releases/latest/download/WinLock-Setup-1.0.4-arm64.exe) | تأیید با [`SHA256SUMS.txt`](https://github.com/nexu3s/winlock/releases/latest/download/SHA256SUMS.txt) و [صفحه دانلود](https://nexu3s.github.io/winlock/#/download) |
 
-۱. فایل نصبی مناسب سیستم خود را دانلود کرده (و در صورت تمایل هش آن را با [`SHA256SUMS.txt`](https://github.com/nexu3s/winlock/releases/download/v1.0.3/SHA256SUMS.txt) تطبیق دهید).  
+۱. فایل نصبی مناسب سیستم خود را دانلود کرده (و در صورت تمایل هش آن را با [`SHA256SUMS.txt`](https://github.com/nexu3s/winlock/releases/latest/download/SHA256SUMS.txt) تطبیق دهید).  
 ۲. فایل را اجرا و دسترسی UAC را تایید کنید؛ WinLock در مسیر `C:\Program Files\WinLock\` نصب شده، سرویس `WinLockService` را فعال می‌کند و ویزارد راه‌اندازی اولیه را باز می‌کند.  
 ۳. هر زمان خواستید می‌توانید از بخش **Settings → Apps → Installed apps** آن را به‌صورت کامل حذف کنید.
 
