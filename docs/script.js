@@ -194,8 +194,10 @@ function renderStage(shotKey) {
   });
   stageImage.classList.add("is-swapping");
   window.setTimeout(() => {
+    const caption = COPY[currentLang][shot.capKey];
     stageImage.src = shot.src;
-    stageCaption.textContent = COPY[currentLang][shot.capKey];
+    stageImage.alt = caption;
+    stageCaption.textContent = caption;
     stageImage.classList.remove("is-swapping");
   }, 110);
 }
@@ -220,9 +222,10 @@ function applyLanguage(lang) {
   });
 
   stageCaption.textContent = dict[SHOTS[currentShot].capKey];
+  stageImage.alt = stageCaption.textContent;
   renderDownload();
 
-  if (lang === "fa" && currentShot === "home") {
+  if (lang === "fa" && currentShot !== "fa") {
     renderStage("fa");
   } else if (lang === "en" && currentShot === "fa") {
     renderStage("home");

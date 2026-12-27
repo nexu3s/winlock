@@ -662,8 +662,18 @@ h3 {
     padding-block: 64px;
   }
 
+  .stage-tab {
+    padding: 7px 11px;
+    font-size: 0.85rem;
+  }
+
   .download-panel {
     padding: 20px;
+  }
+
+  .verify-code {
+    overflow-x: visible;
+    word-break: break-all;
   }
 }
 
