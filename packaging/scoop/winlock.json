@@ -1,0 +1,44 @@
+{
+    "version": "1.0.3",
+    "description": "Open-source native Windows 10 & 11 application locker built with Rust, Windows Hello, Stream Guard, and 1-Click Repair Mode.",
+    "homepage": "https://nexu3s.github.io/winlock/",
+    "license": "GPL-3.0-or-later",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/nexu3s/winlock/releases/download/v1.0.3/WinLock-Setup-1.0.3-x64.exe",
+            "hash": "5d4b4f84470a1096f8191981a0fc78eeaf00574ed25c94b0724601a3c05dbf51"
+        },
+        "arm64": {
+            "url": "https://github.com/nexu3s/winlock/releases/download/v1.0.3/WinLock-Setup-1.0.3-arm64.exe",
+            "hash": "ee0f590e51681687b0394230311c397d7a89607b6a9076902224f2788989624f"
+        }
+    },
+    "installer": {
+        "args": [
+            "/VERYSILENT",
+            "/SUPPRESSMSGBOXES",
+            "/NORESTART"
+        ]
+    },
+    "uninstaller": {
+        "file": "$env:ProgramFiles\\WinLock\\unins000.exe",
+        "args": [
+            "/VERYSILENT",
+            "/SUPPRESSMSGBOXES",
+            "/NORESTART"
+        ]
+    },
+    "checkver": {
+        "github": "https://github.com/nexu3s/winlock"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/nexu3s/winlock/releases/download/v$version/WinLock-Setup-$version-x64.exe"
+            },
+            "arm64": {
+                "url": "https://github.com/nexu3s/winlock/releases/download/v$version/WinLock-Setup-$version-arm64.exe"
+            }
+        }
+    }
+}

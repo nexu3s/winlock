@@ -1,0 +1,32 @@
+# Created for microsoft/winget-pkgs submission
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.9.0.schema.json
+
+PackageIdentifier: nexu3s.WinLock
+PackageVersion: 1.0.3
+Platform:
+- Windows.Desktop
+MinimumOSVersion: 10.0.19041.0
+InstallerType: inno
+Scope: machine
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+UpgradeBehavior: install
+ProductCode: '{7B6E3A4D-9C12-4F55-9B87-61D4A2E8C011}_is1'
+AppsAndFeaturesEntries:
+- DisplayName: WinLock 1.0.3
+  Publisher: WinLock (nexu3s)
+  DisplayVersion: 1.0.3
+  ProductCode: '{7B6E3A4D-9C12-4F55-9B87-61D4A2E8C011}_is1'
+  InstallerType: inno
+ElevationRequirement: elevationRequired
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/nexu3s/winlock/releases/download/v1.0.3/WinLock-Setup-1.0.3-x64.exe
+  InstallerSha256: 5D4B4F84470A1096F8191981A0FC78EEAF00574ED25C94B0724601A3C05DBF51
+- Architecture: arm64
+  InstallerUrl: https://github.com/nexu3s/winlock/releases/download/v1.0.3/WinLock-Setup-1.0.3-arm64.exe
+  InstallerSha256: EE0F590E51681687B0394230311C397D7A89607B6A9076902224F2788989624F
+ManifestType: installer
+ManifestVersion: 1.9.0

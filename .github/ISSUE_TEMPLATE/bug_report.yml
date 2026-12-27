@@ -1,0 +1,50 @@
+name: Bug Report
+description: Report a bug, freeze, or unexpected locking behavior in WinLock
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping improve **WinLock**! Please fill out the details below so we can reproduce and fix the issue quickly.
+  - type: input
+    id: version
+    attributes:
+      label: WinLock Version
+      description: Found in WinLock -> About (e.g. v1.0.3)
+      placeholder: v1.0.3
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Windows Version & Architecture
+      options:
+        - Windows 11 (x64)
+        - Windows 11 (ARM64)
+        - Windows 10 (x64)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly, including which app or mode (Stream Guard, Repair Mode, Lock Overlay, etc.) was involved.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Lock app X
+        2. Open app X
+        3. Observe...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen instead?

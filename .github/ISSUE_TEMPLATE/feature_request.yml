@@ -1,0 +1,25 @@
+name: Feature Request
+description: Suggest a new security mode, integration, or UI improvement for WinLock
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the real-world Windows privacy or security workflow you want to improve.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should WinLock behave from the user's perspective?
+    validations:
+      required: true
+  - type: checkboxes
+    id: security
+    attributes:
+      label: Privacy & Offline Alignment
+      options:
+        - label: This feature can work 100% locally without telemetry or cloud lock-in

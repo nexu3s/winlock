@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WinLock — Open-Source Native Windows 11 App Locker</title>
+  <meta name="description" content="Lock any Windows 10 or 11 app in under 15ms with Rust, Windows Hello, Stream Guard for OBS and Zoom, and 1-Click Repair Mode. 100% offline, zero telemetry, GPL-3.0 open source." />
+  <meta name="keywords" content="Windows 11 app locker, open source app lock Windows, lock apps Windows 11, Stream Guard OBS, hide apps screen share, Windows Hello app lock, Rust Tauri Windows" />
+  <meta property="og:title" content="WinLock — Lock Any Windows App Before It Paints" />
+  <meta property="og:description" content="Open-source Windows 10 & 11 app locker built in Rust. Sub-15ms locking, Windows Hello, Stream Guard, and 1-Click Repair Mode. Zero telemetry." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://nexu3s.github.io/winlock/" />
+  <meta property="og:image" content="https://nexu3s.github.io/winlock/assets/social-preview.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="WinLock — Native Windows 11 App Locker in Rust" />
+  <meta name="twitter:description" content="Sub-15ms app locking, Windows Hello, Stream Guard for OBS/Discord/Zoom, and 1-Click Repair Mode. Open-source and 100% offline." />
+  <meta name="twitter:image" content="https://nexu3s.github.io/winlock/assets/social-preview.png" />
+  <link rel="icon" href="assets/favicon.ico" />
+  <link rel="apple-touch-icon" href="assets/winlock-logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header" id="siteHeader">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="WinLock Home">
+        <img src="assets/winlock-logo.png" alt="WinLock logo" class="brand-logo" width="32" height="32" />
+        <span class="brand-name">WinLock</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#privacy-modes" data-i18n="navModes">Privacy modes</a>
+        <a href="#security" data-i18n="navSecurity">Security</a>
+        <a href="#download" data-i18n="navDownload">Download</a>
+        <a href="https://github.com/nexu3s/winlock" target="_blank" rel="noopener noreferrer" data-i18n="navGithub">GitHub</a>
+      </nav>
+
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button type="button" class="lang-option is-active" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" class="lang-option" data-lang="fa" aria-pressed="false">فارسی</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="container hero-content">
+        <h1 class="hero-title" data-i18n="heroTitle">Lock any Windows app before it paints.</h1>
+        <p class="hero-subtitle" data-i18n="heroSubtitle">
+          Open-source Rust security with native Windows 11 design, Windows Hello, Stream Guard for screen shares, and 1-Click Repair Mode.
+        </p>
+
+        <div class="hero-actions">
+          <a class="btn-primary" href="https://github.com/nexu3s/winlock/releases/download/v1.0.3/WinLock-Setup-1.0.3-x64.exe" data-i18n="heroCta">
+            Download WinLock v1.0.3
+          </a>
+          <p class="hero-meta" data-i18n="heroMeta">
+            Windows 10 &amp; 11 (x64 / ARM64) &middot; Free &amp; Open Source (GPL-3.0) &middot; 100% Offline
+          </p>
+        </div>
+
+        <div class="stage-shell">
+          <div class="stage-controls" role="tablist" aria-label="Product views">
+            <button type="button" role="tab" class="stage-tab is-active" aria-selected="true" data-shot="home" data-i18n="tabHome">Dashboard</button>
+            <button type="button" role="tab" class="stage-tab" aria-selected="false" data-shot="stream" data-i18n="tabStream">Stream Guard</button>
+            <button type="button" role="tab" class="stage-tab" aria-selected="false" data-shot="repair" data-i18n="tabRepair">Repair Mode</button>
+            <button type="button" role="tab" class="stage-tab" aria-selected="false" data-shot="gate" data-i18n="tabGate">Lock Gate</button>
+            <button type="button" role="tab" class="stage-tab" aria-selected="false" data-shot="fa" data-i18n="tabFa">Persian RTL</button>
+          </div>
+
+          <figure class="stage-frame">
+            <img
+              id="stageImage"
+              src="screenshots/home-dark.png"
+              alt="WinLock Dashboard in Windows 11 Dark Mode with Wallpaper Mica"
+              loading="eager"
+              width="1280"
+              height="800"
+            />
+            <figcaption id="stageCaption" class="stage-caption" data-i18n="capHome">
+              Native Windows 11 Fluent 2 interface syncing live with your desktop wallpaper and accent color.
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-band" id="privacy-modes">
+      <div class="container">
+        <article class="feature-split">
+          <div class="feature-copy">
+            <h2 data-i18n="streamTitle">Stay private when sharing your screen</h2>
+            <p data-i18n="streamBody">
+              Stream Guard watches for OBS Studio, Zoom, Microsoft Teams, Discord, and Slack. The moment a call or stream starts, WinLock hides and locks your private chats, browsers, and tools while muting Windows corner notifications cleanly without DLL injection.
+            </p>
+            <ul class="feature-list">
+              <li data-i18n="streamPoint1">Instant Ctrl+Shift+H Panic Veil hotkey hides sensitive apps on demand</li>
+              <li data-i18n="streamPoint2">Lock prompts enforce WDA_EXCLUDEFROMCAPTURE so passwords never appear on stream</li>
+              <li data-i18n="streamPoint3">Automatic restoration of Windows notifications the second your session ends</li>
+            </ul>
+          </div>
+          <div class="feature-media">
+            <img
+              src="screenshots/stream-guard-dark.png"
+              alt="WinLock Stream Guard controls and Panic Veil hotkey"
+              loading="lazy"
+              width="1280"
+              height="800"
+            />
+          </div>
+        </article>
+
+        <article class="feature-split is-reversed">
+          <div class="feature-copy">
+            <h2 data-i18n="repairTitle">Hand over your PC without worry</h2>
+            <p data-i18n="repairBody">
+              Activate Repair or Guest Mode with one click before leaving your laptop with a technician or friend. WinLock immediately closes open personal apps, enforces a strict diagnostic allowlist, blocks 28 system admin tools, and persists safely across reboots.
+            </p>
+            <ul class="feature-list">
+              <li data-i18n="repairPoint1">Checks BitLocker disk encryption status before you hand over the device</li>
+              <li data-i18n="repairPoint2">Blocks renamed copies of Task Manager, Registry Editor, PowerShell, and Settings</li>
+              <li data-i18n="repairPoint3">Shows a complete "While you were away" log of every blocked attempt upon return</li>
+            </ul>
+          </div>
+          <div class="feature-media">
+            <img
+              src="screenshots/repair-mode-dark.png"
+              alt="WinLock 1-Click Repair and Guest Mode presets and BitLocker check"
+              loading="lazy"
+              width="1280"
+              height="800"
+            />
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section-band section-surface" id="security">
+      <div class="container">
+        <div class="section-intro">
+          <h2 data-i18n="secTitle">Engineered like a system security tool</h2>
+          <p data-i18n="secSubtitle">
+            WinLock separates its unprivileged Windows 11 interface from a hardened LocalSystem Rust service. Every rule, credential, and audit entry stays strictly on your machine.
+          </p>
+        </div>
+
+        <div class="ledger-grid">
+          <div class="ledger-item">
+            <h3 data-i18n="secCard1Title">Sub-15ms process interception</h3>
+            <p data-i18n="secCard1Body">
+              Kernel ETW events paired with a 12ms Toolhelp32 fast path suspend locked processes before their splash screen or main window can paint, including already-running tray apps and UAC-elevated utilities.
+            </p>
+          </div>
+          <div class="ledger-item">
+            <h3 data-i18n="secCard2Title">Anti-rename binary identity</h3>
+            <p data-i18n="secCard2Body">
+              Each rule fingerprints the executable with PE SHA-256 and OriginalFilename. Renaming an .exe or copying it into another folder will not bypass protection.
+            </p>
+          </div>
+          <div class="ledger-item">
+            <h3 data-i18n="secCard3Title">Windows Hello and multi-factor auth</h3>
+            <p data-i18n="secCard3Body">
+              Unlock with one tap via fingerprint or facial recognition, or fall back to Master Password, scrambled PIN, stealth Pattern lock, RFC 6238 Authenticator (TOTP), and single-use recovery keys.
+            </p>
+          </div>
+          <div class="ledger-item">
+            <h3 data-i18n="secCard4Title">Auditable local cryptography</h3>
+            <p data-i18n="secCard4Body">
+              Argon2id key derivation, AES-256-GCM encrypted SQLite vault with Windows DPAPI wrapping, SHA-256 hash-chained audit logs, and zero network telemetry.
+            </p>
+          </div>
+        </div>
+
+        <div class="security-gallery">
+          <figure class="gallery-shot">
+            <img src="screenshots/security-dark.png" alt="WinLock multi-factor authentication settings" loading="lazy" width="1280" height="800" />
+            <figcaption data-i18n="galSec">Windows Hello, PIN, Pattern, TOTP 2FA, and encrypted vault backup.</figcaption>
+          </figure>
+          <figure class="gallery-shot">
+            <img src="screenshots/lock-gate-dark.png" alt="WinLock self-locking app gate" loading="lazy" width="1280" height="800" />
+            <figcaption data-i18n="galGate">WinLock protects itself on every open while booting silently into the System Tray.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-band" id="download">
+      <div class="container download-wrap">
+        <div class="download-header">
+          <h2 data-i18n="dlTitle">Download and verify WinLock v1.0.3</h2>
+          <p data-i18n="dlSubtitle">
+            Choose your Windows architecture, verify the official SHA-256 checksum, or inspect and build directly from source on GitHub.
+          </p>
+        </div>
+
+        <div class="arch-switcher" role="tablist" aria-label="Windows architecture">
+          <button type="button" role="tab" class="arch-tab is-active" aria-selected="true" data-arch="x64">Windows x64 (Intel / AMD)</button>
+          <button type="button" role="tab" class="arch-tab" aria-selected="false" data-arch="arm64">Windows ARM64 (Snapdragon)</button>
+        </div>
+
+        <div class="download-panel">
+          <div class="download-top">
+            <div>
+              <h3 id="dlFileName">WinLock-Setup-1.0.3-x64.exe</h3>
+              <p id="dlFileMeta" class="muted-line" data-i18n="dlMetaX64">9.0 MB standalone Inno Setup installer &middot; Windows 10 (2004+) &amp; Windows 11</p>
+            </div>
+            <a id="dlButton" class="btn-primary" href="https://github.com/nexu3s/winlock/releases/download/v1.0.3/WinLock-Setup-1.0.3-x64.exe" data-i18n="dlBtn">
+              Download installer
+            </a>
+          </div>
+
+          <div class="verify-block">
+            <div class="verify-row">
+              <span class="verify-label">SHA-256</span>
+              <code id="dlHash" class="verify-code">5d4b4f84470a1096f8191981a0fc78eeaf00574ed25c94b0724601a3c05dbf51</code>
+              <button type="button" class="copy-btn" id="copyHashBtn" data-i18n="copyBtn">Copy</button>
+            </div>
+            <div class="verify-links">
+              <a id="vtLink" href="https://www.virustotal.com/gui/file/5d4b4f84470a1096f8191981a0fc78eeaf00574ed25c94b0724601a3c05dbf51" target="_blank" rel="noopener noreferrer" data-i18n="vtLink">Check on VirusTotal</a>
+              <a href="https://github.com/nexu3s/winlock/releases/download/v1.0.3/SHA256SUMS.txt" target="_blank" rel="noopener noreferrer">SHA256SUMS.txt</a>
+              <a href="https://github.com/nexu3s/winlock/releases/tag/v1.0.3" target="_blank" rel="noopener noreferrer" data-i18n="relNotes">Release notes</a>
+            </div>
+          </div>
+
+          <details class="smartscreen-note">
+            <summary data-i18n="ssSummary">Seeing a Windows SmartScreen prompt on first run?</summary>
+            <p data-i18n="ssBody">
+              WinLock is an independent open-source project and the installer is not yet signed with a paid EV certificate. Windows SmartScreen displays a reputation notice for new unsigned installers until enough users install it or open-source code signing is enabled. Every release binary is built reproducibly by GitHub Actions directly from the public repository, and you can verify the SHA-256 hash above or compile from source with Cargo.
+            </p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/winlock-logo.png" alt="WinLock logo" width="24" height="24" />
+        <span>WinLock &middot; GPL-3.0-or-later</span>
+      </div>
+      <nav class="footer-links" aria-label="Footer links">
+        <a href="https://github.com/nexu3s/winlock" target="_blank" rel="noopener noreferrer" data-i18n="footRepo">Source Code</a>
+        <a href="https://github.com/nexu3s/winlock/blob/main/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer" data-i18n="footArch">Architecture</a>
+        <a href="https://github.com/nexu3s/winlock/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer" data-i18n="footSec">Security Policy</a>
+        <a href="https://github.com/nexu3s/winlock/issues" target="_blank" rel="noopener noreferrer" data-i18n="footIssues">Report Issue</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>

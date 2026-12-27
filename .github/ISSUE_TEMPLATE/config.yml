@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a Security Vulnerability
+    url: https://github.com/nexu3s/winlock/blob/main/SECURITY.md
+    about: Please follow our Security Policy for responsible disclosure instead of opening a public issue.
+  - name: WinLock Landing Page & Downloads
+    url: https://nexu3s.github.io/winlock/
+    about: Download official x64/ARM64 installers and verify SHA-256 checksums.

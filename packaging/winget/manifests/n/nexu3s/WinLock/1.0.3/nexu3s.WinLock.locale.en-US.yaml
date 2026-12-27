@@ -1,0 +1,30 @@
+# Created for microsoft/winget-pkgs submission
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+
+PackageIdentifier: nexu3s.WinLock
+PackageVersion: 1.0.3
+PackageLocale: en-US
+Publisher: nexu3s
+PublisherUrl: https://github.com/nexu3s
+PublisherSupportUrl: https://github.com/nexu3s/winlock/issues
+PackageName: WinLock
+PackageUrl: https://nexu3s.github.io/winlock/
+License: GPL-3.0-or-later
+LicenseUrl: https://github.com/nexu3s/winlock/blob/main/LICENSE
+ShortDescription: Open-source native Windows 10 & 11 application locker built with Rust, Windows Hello, Stream Guard, and 1-Click Repair Mode.
+Description: |-
+  WinLock is an open-source, 100% offline Windows 10 and 11 application locker powered by a hardened LocalSystem Rust Windows Service and a native Fluent 2 / WinUI 3 interface.
+  It intercepts classic Win32 executables, Microsoft Store (UWP/MSIX) apps, already-running tray apps, and Administrator/UAC utilities in under 15 milliseconds, featuring Windows Hello, PIN, Pattern, TOTP 2FA, Stream Guard for OBS/Zoom/Discord, and 1-Click Repair & Guest Mode.
+Moniker: winlock
+Tags:
+- app-locker
+- applock
+- privacy
+- rust
+- security
+- stream-guard
+- windows-11
+- windows-hello
+ReleaseNotesUrl: https://github.com/nexu3s/winlock/releases/tag/v1.0.3
+ManifestType: defaultLocale
+ManifestVersion: 1.9.0

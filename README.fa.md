@@ -27,6 +27,7 @@
 </p>
 
 <p>
+  <a href="https://nexu3s.github.io/winlock/"><strong>وب‌سایت معرفی</strong></a> ·
   <a href="https://github.com/nexu3s/winlock/releases/latest"><strong>دانلود نسخه v1.0.3</strong></a> ·
   <a href="#تصاویر-محیط-نرم‌افزار">تصاویر برنامه</a> ·
   <a href="#امکانات-کلیدی">امکانات</a> ·
@@ -36,7 +37,7 @@
 
 <br />
 
-<img src="docs/screenshots/home-light-fa.png" alt="محیط فارسی WinLock در حالت روشن ویندوز ۱۱" width="900" />
+<img src="docs/assets/winlock-demo.gif" alt="نمایش تعاملی امکانات WinLock — داشبورد، صفحه قفل، سپر استریم، حالت تعمیرگاه و محیط فارسی" width="900" />
 
 </div>
 
@@ -121,14 +122,16 @@
 
 آخرین نسخه نصبی را مستقیم از صفحه [**GitHub Releases**](https://github.com/nexu3s/winlock/releases/latest) دانلود کنید:
 
-| معماری سیستم | فایل نصبی | سیستم‌های پشتیبانی‌شده |
+| معماری سیستم | فایل نصبی | بررسی اصالت و اسکن |
 | :--- | :--- | :--- |
-| **x64 (۶۴ بیتی)** | `WinLock-Setup-1.0.3-x64.exe` | ویندوز ۱۰ (2004 به بعد) و ویندوز ۱۱ (Intel / AMD) |
-| **ARM64** | `WinLock-Setup-1.0.3-arm64.exe` | لپ‌تاپ‌های Snapdragon / ویندوز ۱۱ نسخه ARM *(ساخت خودکار در CI)* |
+| **x64 (۶۴ بیتی)** | [`WinLock-Setup-1.0.3-x64.exe`](https://github.com/nexu3s/winlock/releases/download/v1.0.3/WinLock-Setup-1.0.3-x64.exe) | [VirusTotal](https://www.virustotal.com/gui/file/5d4b4f84470a1096f8191981a0fc78eeaf00574ed25c94b0724601a3c05dbf51) · `5d4b4f84...c05dbf51` |
+| **ARM64** | [`WinLock-Setup-1.0.3-arm64.exe`](https://github.com/nexu3s/winlock/releases/download/v1.0.3/WinLock-Setup-1.0.3-arm64.exe) | [VirusTotal](https://www.virustotal.com/gui/file/ee0f590e51681687b0394230311c397d7a89607b6a9076902224f2788989624f) · `ee0f590e...8989624f` |
 
-۱. فایل نصبی مناسب سیستم خود را دانلود کرده (و در صورت تمایل هش آن را با `SHA256SUMS.txt` تطبیق دهید).  
+۱. فایل نصبی مناسب سیستم خود را دانلود کرده (و در صورت تمایل هش آن را با [`SHA256SUMS.txt`](https://github.com/nexu3s/winlock/releases/download/v1.0.3/SHA256SUMS.txt) تطبیق دهید).  
 ۲. فایل را اجرا و دسترسی UAC را تایید کنید؛ WinLock در مسیر `C:\Program Files\WinLock\` نصب شده، سرویس `WinLockService` را فعال می‌کند و ویزارد راه‌اندازی اولیه را باز می‌کند.  
 ۳. هر زمان خواستید می‌توانید از بخش **Settings → Apps → Installed apps** آن را به‌صورت کامل حذف کنید.
+
+> **نکته درباره اخطار Windows SmartScreen:** چون WinLock یک پروژه متن‌باز مستقل است و هنوز با گواهی پولی EV امضا نشده، ممکن است ویندوز در اولین اجرا هشدار اعتبار نمایش دهد. تمامی فایل‌های نصبی مستقیماً توسط GitHub Actions از همین سورس عمومی بیلد شده‌اند و می‌توانید هش SHA-256 و لینک VirusTotal را بررسی یا خودتان از سورس بیلد بگیرید.
 
 ---
 
@@ -143,7 +146,7 @@
 <div dir="ltr">
 
 ```powershell
-# 1. Run all 69 Rust unit, cryptographic, IPC & live E2E tests
+# 1. Run all 70 Rust unit, cryptographic, IPC & live E2E tests
 cargo test --workspace
 
 # 2. Build frontend + Release binaries + standalone Inno Setup installer
